@@ -31,9 +31,9 @@ namespace detail
 inline
 void make_constelm_substitution(const std::map<data::variable, data::data_expression>& m, data::rewriter::substitution_type& result)
 {
-  for (const auto& i : m)
+  for (const auto& [var, expr]: m)
   {
-    result[i.first] = i.second;
+    result[var] = expr;
   }
 }
 
@@ -59,15 +59,8 @@ public:
     return m_var;
   }
 
-  bool operator==(const quantified_variable& other) const
-  {
-    return m_is_forall == other.m_is_forall && m_var == other.m_var;
-  }
-
-  bool operator!=(const quantified_variable& other) const
-  {
-    return !(*this == other);
-  }
+  bool operator==(const quantified_variable& other) const = default;
+  bool operator!=(const quantified_variable& other) const = default;
 
   bool operator<(const quantified_variable& other) const
   {
@@ -583,17 +576,16 @@ class pbes_constelm_algorithm
         /// \return True if the data parameter v has been assigned a constant expression.
         bool is_constant(const data::variable& v) const
         {
-          auto i = m_constraints.find(v);
-          return i != m_constraints.end();
+          return m_constraints.find(v) != m_constraints.end();
         }
 
         /// \brief Returns true iff all free variables in e are bound in qvars
         bool bound_in_quantifiers(const qvar_list& qvars, const data::data_expression& e)
         {
           std::set<data::variable> free_vars = data::find_free_variables(e);
-          return std::all_of(free_vars.begin(), free_vars.end(), [&](const data::variable& v)
+          return std::ranges::all_of(free_vars, [&](const data::variable& v)
             {
-              return std::find_if(qvars.begin(), qvars.end(), [&](const detail::quantified_variable& qvar){ return qvar.variable() == v; }) != qvars.end();
+              return std::ranges::find_if(qvars, [&](const detail::quantified_variable& qvar){ return qvar.variable() == v; }) != qvars.cend();
             });
         }
 
@@ -689,9 +681,9 @@ class pbes_constelm_algorithm
           {
             out << v.to_string();
           }
-          for (const auto& constraint: m_constraints)
+          for (const auto& [var, expr]: m_constraints)
           {
-            out << "{" << constraint.first << " := " << constraint.second << "} ";
+            out << "{" << var << " := " << expr << "} ";
           }
           return out.str();
         }
@@ -811,13 +803,15 @@ class pbes_constelm_algorithm
     {
       std::ostringstream out;
       out << "\n<todo list> [";
-      for (auto i = todo.begin(); i != todo.end(); ++i)
+      bool first = true;
+      for (const auto& var: todo)
       {
-        if (i != todo.begin())
+        if (!first)
         {
           out << ", ";
         }
-        out << core::pp(i->name());
+        out << core::pp(var.name());
+        first = false;
       }
       out << "]" << std::endl;
       return out.str();
@@ -851,10 +845,10 @@ class pbes_constelm_algorithm
     }
 
     template <typename E>
-    std::list<E> concat(const std::list<E> a, const std::list<E> b)
+    std::list<E> concat(const std::list<E>& a, const std::list<E>& b)
     {
       std::list<E> result(a);
-      result.insert(result.end(), b.begin(), b.end());
+      result.insert(result.end(), b.cbegin(), b.cend());
       return result;
     }
 
@@ -872,11 +866,11 @@ class pbes_constelm_algorithm
     std::map<propositional_variable, std::vector<data::variable> > redundant_parameters() const
     {
       std::map<propositional_variable, std::vector<data::variable> > result;
-      for (const std::pair<const core::identifier_string, std::vector<std::size_t>>& red_pair: m_redundant_parameters)
+      for (const auto& [name, indices]: m_redundant_parameters)
       {
-        const vertex& v = m_vertices.find(red_pair.first)->second;
+        const vertex& v = m_vertices.find(name)->second;
         std::vector<data::variable>& variables = result[v.variable()];
-        for (const std::size_t par: red_pair.second)
+        for (const std::size_t par: indices)
         {
           typename data::variable_list::iterator k = v.variable().parameters().begin();
           std::advance(k, par);
@@ -1028,11 +1022,11 @@ class pbes_constelm_algorithm
         else
         {
           mCRL2log(log::log_level_t::verbose) << "Removed the following constant parameters:" << std::endl;
-          for (const std::pair<const propositional_variable, std::vector<data::variable>>& i: redundant_parameters())
+          for (const auto& [pv, vars]: redundant_parameters())
           {
-            for (const data::variable& var: i.second)
+            for (const data::variable& var: vars)
             {
-              mCRL2log(log::log_level_t::verbose) << "  (" << mcrl2::core::pp(i.first.name()) << ", " << data::pp(var) << ")" << std::endl;
+              mCRL2log(log::log_level_t::verbose) << "  (" << mcrl2::core::pp(pv.name()) << ", " << data::pp(var) << ")" << std::endl;
             }
           }
         }
