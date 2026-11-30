@@ -570,7 +570,7 @@ public:
 
     std::size_t round = 0;
     bool stopped_on_unbounded = false;
-    while (round < m_maximal_number_of_rounds && !m_graph.stable())
+    while (round < m_maximal_number_of_rounds && (round == 0 || !m_graph.stable()))
     {
       mCRL2log(log::log_level_t::verbose) << "Parameter instantiation round " << round
                              << " (estimated upperbound on the state space: " << m_graph.product_size() << ").\n";
