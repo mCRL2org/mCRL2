@@ -20,7 +20,7 @@ subprocess.run(['mcrl22lps', '-n', 'WMS.mcrl2', 'WMS.lps'], check=True)
 
 lpsreach = which('lpsreach')
 if lpsreach is not None:
-    subprocess.run([lpsreach, '-v', '--chaining', '--groups=simple', '--saturation', 'WMS.lps'], check=True)
+    subprocess.run([lpsreach, '-v', '--exploration=fixpoint-chaining', '--groups=simple', 'WMS.lps'], check=True)
 
 
 subprocess.run(['lps2pbes', '-f', 'properties_WMS/jobFailedToDone.mcf', 'WMS.lps', 'jobFailedToDone.pbes'], check=True)
@@ -28,6 +28,6 @@ subprocess.run(['lps2pbes', '-f', 'properties_WMS/noZombieJobs.mcf', 'WMS.lps', 
 
 pbessolvesymbolic = which('pbessolvesymbolic')
 if pbessolvesymbolic is not None:
-    subprocess.run([pbessolvesymbolic, '-v', '--chaining', '--groups=simple', '--saturation', 'jobFailedToDone.pbes'], check=True)
-    subprocess.run([pbessolvesymbolic, '-v', '--chaining', '--groups=simple', '--saturation', 'noZombieJobs.pbes'], check=True)
+    subprocess.run([pbessolvesymbolic, '-v', '--exploration=fixpoint-chaining', '--groups=simple', 'jobFailedToDone.pbes'], check=True)
+    subprocess.run([pbessolvesymbolic, '-v', '--exploration=fixpoint-chaining', '--groups=simple', 'noZombieJobs.pbes'], check=True)
 

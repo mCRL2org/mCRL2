@@ -367,8 +367,9 @@ class lpsreach_algorithm
     /// groups in parallel. Only for breadth-first search, every group reads the
     /// same todo. First the projections of all groups are computed in parallel,
     /// then the groups learn (one after another; each in parallel), and then
-    /// all relprods and their unions run in a parallel tree. \returns The tuple
-    /// <visited, todo, deadlocks>
+    /// all relprods and their unions run in a parallel tree. 
+    ///
+    /// \returns The tuple <visited, todo, deadlocks>
     std::tuple<ldd, ldd, ldd> step_parallel_groups(const ldd& visited, const ldd& todo, bool learn_transitions, bool detect_deadlocks)
     {
       using namespace sylvan::ldds;

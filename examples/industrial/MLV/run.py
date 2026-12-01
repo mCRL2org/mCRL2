@@ -17,7 +17,7 @@ lpsreach = which('lpsreach')
 pbessolvesymbolic = which('pbessolvesymbolic')
 
 if lpsreach is not None and pbessolvesymbolic is not None:
-    subprocess.run([lpsreach, '-v', '--saturation', '--cached', '--chaining', '--groups=simple', f'{model}.lps'], check=True)
+    subprocess.run([lpsreach, '-v', '--exploration=fixpoint-chaining', '--cached', '--groups=simple', f'{model}.lps'], check=True)
 
     for mcfpath in os.listdir('properties/'):
         if '.mcf' in mcfpath:
@@ -28,6 +28,6 @@ if lpsreach is not None and pbessolvesymbolic is not None:
             print('=================')
 
             subprocess.run(['lps2pbes', '-v', '-f', f'properties/{mcfpath}', f'{model}.lps', f'{model}.{prop}.pbes'], check=True)
-            subprocess.run([pbessolvesymbolic, '-v', '-c', '--saturation', '--cached', '--chaining', '--groups=simple', f'{model}.{prop}.pbes'], check=True)
+            subprocess.run([pbessolvesymbolic, '-v', '-c', '--exploration=fixpoint-chaining', '--cached', '--groups=simple', f'{model}.{prop}.pbes'], check=True)
 
             print('\n\n')

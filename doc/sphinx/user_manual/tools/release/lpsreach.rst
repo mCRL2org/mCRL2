@@ -35,9 +35,21 @@ process and are explained in more detail below. Generally it is advisable by
 linearise the mCRL2 specification using the `--no-cluster` (shorthand `-n`)
 option of :ref:`tool-mcrl22lps`.
 
-There are two orthogonal exploration strategies implemented under options
-`--chaining` and `--saturation` that also often have a large impact on
-exploration performance.
+The option `--exploration` selects the algorithm that computes the reachable
+states, which also often has a large impact on exploration performance:
+
+- `bfs` (default): breadth-first search, every iteration applies all transition
+  groups to the states found in the previous iteration.
+- `chaining`: applies the transition groups consecutively, each to the result
+  of the previous ones, which reduces the number of iterations.
+- `fixpoint`: applies each transition group until a fixpoint is reached.
+- `fixpoint-chaining`: as `fixpoint`, but after each transition group also
+  applies all previous groups until a fixpoint is reached.
+- `saturation`: recursive saturation, which saturates the state space from the
+  last parameter to the first and learns the transitions on the fly. This
+  method always uses the caching of `--cached`.
+
+The same option is available in :ref:`tool-pbessolvesymbolic`.
 
 To further guide the effectiveness of the exploration we need some additional
 background information.
