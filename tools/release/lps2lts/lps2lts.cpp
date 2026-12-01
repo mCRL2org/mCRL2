@@ -410,6 +410,12 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
             mCRL2log(log::log_level_t::warning) << "Projections are currently not supported for stochastic specifications. "
                                    << "Projections have been disabled.\n";
         }
+        if (options.confluence)
+        {
+          options.confluence = false;
+          mCRL2log(log::log_level_t::warning) << "Confluence reduction is currently not supported for stochastic "
+                                              << "specifications. It has been disabled.\n";
+        }
 
         auto builder = create_stochastic_lts_builder(stochastic_lpsspec, options, output_format);
         if (is_timed)

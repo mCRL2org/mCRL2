@@ -845,6 +845,16 @@ class explorer: public abortable
       m_initial_state = m_global_lpsspec.initial_process().expressions();
       m_initial_distribution = initial_distribution(m_global_lpsspec);
 
+      // Representatives are only computed for non-stochastic specifications. For a stochastic specification the
+      // confluent summands would therefore not be explored at all, so refuse confluence reduction.
+      if constexpr (Stochastic)
+      {
+        if (m_options.confluence)
+        {
+          throw mcrl2::runtime_error("Confluence reduction is not supported for stochastic specifications.");
+        }
+      }
+
       // Split the summands in regular and confluent summands. Only do so if confluence reduction is requested;
       // otherwise an ordinary action that happens to have the name of the confluence action would be prioritised.
       const auto& lpsspec_summands = m_global_lpsspec.process().action_summands();
