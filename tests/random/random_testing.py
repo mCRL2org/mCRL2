@@ -216,13 +216,15 @@ class Lps2ltsAlgorithmsTest(ProcessTauTest):
         # randomly choose an algorithm
         actions = random.choice(['a', 'a,b', 'a,b,c'])
         options = [random.choice(['--deadlock', '--divergence', '--nondeterminism', f'--action={actions}'])]
-        options = [random.choice(['--deadlock', '--nondeterminism', f'--action={actions}'])]
+        threads = ['--threads=8']
         if 'divergence' in options[0]:
             tau_actions = random.choice(['', '', 'b', 'b,c'])
             if tau_actions:
                 options.append('--tau={}'.format(tau_actions))
+            # Divergence detection is sequential, and lps2lts rejects it with multiple threads.
+            threads = []
         self.add_command_line_options('t2', options)
-        self.add_command_line_options('t3', options)
+        self.add_command_line_options('t3', options + threads)
 
 
 class LpsConstelmTest(ProcessTest):
