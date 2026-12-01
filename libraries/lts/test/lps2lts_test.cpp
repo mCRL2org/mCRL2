@@ -1,4 +1,4 @@
-// Author(s): mCRL2 team
+// Author(s): Jeroen Keiren, mCRL2 team
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -268,6 +268,30 @@ BOOST_AUTO_TEST_CASE(test_function_updates)
     "init P(f);\n"
   );
   check_lps2lts_specification(spec, 4, 12, 5);
+}
+
+// Issue #2024: a regular summand and a confluent summand that use a summation variable with the same name must
+// not influence each other. The value of e in a(e) must not be visible in the condition of the ctau summand, and
+// computing the representative must not unbind the e in a(e) before the action is rewritten.
+BOOST_AUTO_TEST_CASE(test_confluence_shared_summation_variable)
+{
+  std::string spec(
+    "act  ctau;\n"
+    "     a: Bool;\n"
+    "\n"
+    "proc P(x: Bool) =\n"
+    "       sum e: Bool.\n"
+    "         (x && e) ->\n"
+    "         ctau .\n"
+    "         P(x = false)\n"
+    "     + sum e: Bool.\n"
+    "         a(e) .\n"
+    "         P(x = true)\n"
+    "     + delta;\n"
+    "\n"
+    "init P(false);\n"
+  );
+  check_lps2lts_specification(spec, 1, 2, 3, "ctau");
 }
 
 BOOST_AUTO_TEST_CASE(test_timed) // For bug #756
