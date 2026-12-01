@@ -1,0 +1,8 @@
+% Issue #2018: lps2lts must not prioritise the action ctau unless --confluence is given. Here ctau
+% is an ordinary action, and its summand is not even confluent: prioritising it loses read(false).
+act ctau;
+    read: Bool;
+proc P(b: Bool, v: Bool) =
+    b -> ctau . P(false, true)
+  + read(v) . P(b, v);
+init P(true, false);

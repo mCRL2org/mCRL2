@@ -1,4 +1,4 @@
-// Author(s): mCRL2 team
+// Author(s): Jeroen Keiren, mCRL2 team
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -58,7 +58,13 @@ void run_generatelts(
 {
   lps::explorer_options options;
   options.trace_prefix = "lps2lts_test";
-  options.confluence_action = priority_action;
+  // Leave the confluence options at their defaults when no priority action is given, as a caller that
+  // does not ask for confluence reduction would.
+  if (!priority_action.empty())
+  {
+    options.confluence = true;
+    options.confluence_action = priority_action;
+  }
   options.rewrite_strategy = rstrategy;
   options.search_strategy = estrategy;
   options.save_at_end = true;
@@ -244,6 +250,28 @@ BOOST_AUTO_TEST_CASE(test_confluence)
   );
   check_lps2lts_specification(spec, 4, 3, 3);
   check_lps2lts_specification(spec, 3, 2, 3, "tau");
+}
+
+// Issue #2018: an action called ctau must only be prioritised when confluence reduction is requested.
+// The ctau summand below is not confluent, so prioritising it loses the transition read(false).
+BOOST_AUTO_TEST_CASE(test_ctau_without_confluence)
+{
+  std::string spec(
+    "act  ctau;\n"
+    "     read: Bool;\n"
+    "\n"
+    "proc P(b: Bool, v: Bool) =\n"
+    "       b ->\n"
+    "         ctau .\n"
+    "         P(b = false, v = true)\n"
+    "     + read(v) .\n"
+    "         P()\n"
+    "     + delta;\n"
+    "\n"
+    "init P(true, false);\n"
+  );
+  check_lps2lts_specification(spec, 2, 3, 4);
+  check_lps2lts_specification(spec, 1, 1, 2, "ctau");
 }
 
 BOOST_AUTO_TEST_CASE(test_function_updates)
