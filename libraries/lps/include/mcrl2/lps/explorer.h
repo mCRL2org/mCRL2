@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink 
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org./mCRL2/blob/master/COPYING
 //
@@ -833,13 +833,14 @@ class explorer: public abortable
       m_initial_state = m_global_lpsspec.initial_process().expressions();
       m_initial_distribution = initial_distribution(m_global_lpsspec);
 
-      // Split the summands in regular and confluent summands
+      // Split the summands in regular and confluent summands. Only do so if confluence reduction is requested;
+      // otherwise an ordinary action that happens to have the name of the confluence action would be prioritised.
       const auto& lpsspec_summands = m_global_lpsspec.process().action_summands();
       for (std::size_t i = 0; i < lpsspec_summands.size(); i++)
       {
         const auto& summand = lpsspec_summands[i];
         caching cache_strategy = m_options.cached ? (m_options.global_cache ? lps::caching::global : lps::caching::local) : lps::caching::none;
-        if (is_confluent_tau(summand.multi_action()))
+        if (m_options.confluence && is_confluent_tau(summand.multi_action()))
         {
           m_confluent_summands.emplace_back(summand, i, m_global_lpsspec.process().process_parameters(), cache_strategy);
         }
