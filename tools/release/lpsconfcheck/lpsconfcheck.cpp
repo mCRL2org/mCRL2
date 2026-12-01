@@ -1,4 +1,4 @@
-// Author(s): Luc Engelen, Djurre van der Wal
+// Author(s): Djurre van der Wal, Jeroen Keiren, Luc Engelen
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -217,7 +217,8 @@ class lpsconfcheck_tool : public prover_tool< rewriter_tool<input_output_tool> >
 
         mCRL2log(log_level_t::verbose) << "Parsing input file '" <<  m_invariant_filename << "'..." << std::endl;
 
-        m_invariant = parse_data_expression(instream, spec.data());
+        // The invariant is an expression over the process parameters, so they must be in scope.
+        m_invariant = parse_data_expression(instream, spec.process().process_parameters(), spec.data());
 
         instream.close();
       }
