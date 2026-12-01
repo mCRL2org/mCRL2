@@ -249,6 +249,19 @@ class Lts2LpsTool(Tool):
         args.insert(1, '-l')
         return args
 
+class LpsconfcheckTool(Tool):
+    # An optional second input node is the invariant, which is passed with -i
+    def __init__(self, label, name, toolpath, input_nodes, output_nodes, args):
+        assert 1 <= len(input_nodes) <= 2
+        assert len(output_nodes) == 1
+        super(LpsconfcheckTool, self).__init__(label, name, toolpath, input_nodes, output_nodes, args)
+
+    def arguments(self, working_directory = None, no_paths = False):
+        args = super(LpsconfcheckTool, self).arguments(working_directory, no_paths)
+        if len(self.input_nodes) == 2:
+            args.insert(1, '-i')
+        return args
+
 class Lps2LtsTool(Tool):
     def __init__(self, label, name, toolpath, input_nodes, output_nodes, args):
         super(Lps2LtsTool, self).__init__(label, name, toolpath, input_nodes, output_nodes, args)
@@ -351,6 +364,8 @@ class ToolFactory(object):
             return Lps2LtsTool(label, name, toolpath, input_nodes, output_nodes, args)
         elif name == 'lts2lps':
             return Lts2LpsTool(label, name, toolpath, input_nodes, output_nodes, args)
+        elif name == 'lpsconfcheck':
+            return LpsconfcheckTool(label, name, toolpath, input_nodes, output_nodes, args)
         elif name in ['pbespgsolve', 'bessolve']:
             return SolveTool(label, name, toolpath, input_nodes, output_nodes, args)
         elif name in ['pbessolve', 'pbessolve', 'pbessolvesymbolic', 'pbessymbolicbisim']:

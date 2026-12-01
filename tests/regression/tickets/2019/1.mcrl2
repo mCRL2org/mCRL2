@@ -1,0 +1,8 @@
+% Issue #2019: lpsconfcheck --invariant must accept an invariant over the process parameters. The tau
+% summand is only confluent under the invariant !(x_P && y_P) in 2.txt, because the two summands do not
+% commute in the unreachable state P(true, true).
+act a;
+proc P(x: Bool, y: Bool) =
+    x -> tau . P(false, true)
+  + y -> a . P(x, false);
+init P(true, false);

@@ -1,0 +1,24 @@
+nodes:
+  l1:
+    type: mcrl2
+  l2:
+    type: lps
+  l3:
+    type: text
+  l4:
+    type: lps
+
+tools:
+  t1:
+    input: [l1]
+    output: [l2]
+    args: []
+    name: mcrl22lps
+  t2:
+    input: [l2, l3]
+    output: [l4]
+    args: []
+    name: lpsconfcheck
+
+result: |
+  result = t2.value['confluent-tau-summand-count'] == 1 and t2.value['tau-summand-count'] == 1
