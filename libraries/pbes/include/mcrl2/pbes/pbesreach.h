@@ -306,8 +306,8 @@ class pbesreach_algorithm
 
     /// \brief Perform a single breadth first step, applying the transition groups in parallel.
     /// Only for the regular mode (no chaining, no saturation): there, every group reads the same todo.
-    /// First the projections of all groups are computed in parallel, then the groups learn (one after another;
-    /// each in parallel), and then all relprods and their unions run in a parallel tree.
+    /// First the projections of all groups are computed in parallel, then all groups learn at the same time (each in
+    /// parallel), and then all relprods and their unions run in a parallel tree.
     /// \returns The tuple <visited, todo, deadlocks>
     std::tuple<ldd, ldd, ldd> step_parallel_groups(const ldd& visited, const ldd& todo, bool learn_transitions, bool detect_deadlocks)
     {
@@ -318,24 +318,12 @@ class pbesreach_algorithm
       {
         // With --cached, the projections minus the values that have been learned before.
         std::vector<ldd> projections = symbolic::project_groups_parallel(todo, R, m_options.cached);
-        if (m_options.parallel_learning)
+        // With the per-worker learners, the groups learn at the same time (each with lddmc_collect inside),
+        // through the expand callback of saturation and REACH.
+        symbolic::expand_groups_parallel(projections, &pbesreach_algorithm::saturation_expand, this);
+        if (m_saturation_error)
         {
-          // With the per-worker learners, the groups learn at the same time (each with lddmc_collect inside),
-          // through the expand callback of saturation and REACH.
-          symbolic::expand_groups_parallel(projections, &pbesreach_algorithm::saturation_expand, this);
-          if (m_saturation_error)
-          {
-            std::rethrow_exception(m_saturation_error);
-          }
-        }
-        else
-        {
-          for (std::size_t i = 0; i < R.size(); i++)
-          {
-            learn_successors(i, R[i], projections[i]);
-
-            mCRL2log(log::log_level_t::trace) << "L =\n" << print_relation(m_data_index, R[i].L, R[i].read, R[i].write) << std::endl;
-          }
+          std::rethrow_exception(m_saturation_error);
         }
       }
 
