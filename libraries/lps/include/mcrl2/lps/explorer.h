@@ -850,13 +850,14 @@ class explorer: public abortable
         }
       }
 
-      // Initialize the read/write projections
+      // Initialize the read/write projections. The patterns are indexed by the position of the summand in the LPS,
+      // which differs from its position in m_regular_summands if a confluent summand precedes it.
       if (m_options.use_projections)
       {
         auto [R, W] = compute_read_write_patterns_separated(lpsspec);
-        for (std::size_t i = 0; i < m_regular_summands.size(); ++i)
+        for (explorer_summand& summand: m_regular_summands)
         {
-          m_regular_summands[i].set_projection_attributes(R[i], W[i]);
+          summand.set_projection_attributes(R[summand.index], W[summand.index]);
         }
       }
     }
