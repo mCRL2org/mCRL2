@@ -26,7 +26,8 @@ namespace mcrl2::lps
       typename TreeEdge,
       typename BackEdge,
       typename ForwardOrCrossEdge,
-      typename FinishState
+      typename FinishState,
+      typename StopSearch
     >
     void explorer<Stochastic, Timed, Specification>::generate_state_space_dfs_recursive(
       const state& s0,
@@ -39,7 +40,8 @@ namespace mcrl2::lps
       TreeEdge tree_edge,
       BackEdge back_edge,
       ForwardOrCrossEdge forward_or_cross_edge,
-      FinishState finish_state
+      FinishState finish_state,
+      StopSearch stop_search
     )
     {
       using utilities::detail::contains;
@@ -60,7 +62,7 @@ namespace mcrl2::lps
 
       for (const transition& tr: out_edges(s0, regular_summands, confluent_summands, m_global_sigma, m_global_rewr, m_global_enumerator, m_global_id_generator))
       {
-        if (m_must_abort)
+        if (search_must_stop(stop_search))
         {
           break;
         }
@@ -84,7 +86,7 @@ namespace mcrl2::lps
           {
             discovered.insert(s1);
           }
-          generate_state_space_dfs_recursive(s1, gray, discovered, regular_summands, confluent_summands, discover_state, examine_transition, tree_edge, back_edge, forward_or_cross_edge, finish_state);
+          generate_state_space_dfs_recursive(s1, gray, discovered, regular_summands, confluent_summands, discover_state, examine_transition, tree_edge, back_edge, forward_or_cross_edge, finish_state, stop_search);
         }
         else if (contains(gray, s1))
         {
@@ -145,7 +147,8 @@ namespace mcrl2::lps
       typename TreeEdge,
       typename BackEdge,
       typename ForwardOrCrossEdge,
-      typename FinishState
+      typename FinishState,
+      typename StopSearch
     >
     void explorer<Stochastic, Timed, Specification>::generate_state_space_dfs_iterative(
       const state& s0,
@@ -157,7 +160,8 @@ namespace mcrl2::lps
       TreeEdge tree_edge,
       BackEdge back_edge,
       ForwardOrCrossEdge forward_or_cross_edge,
-      FinishState finish_state
+      FinishState finish_state,
+      StopSearch stop_search
     )
     {
       using utilities::detail::contains;
@@ -177,11 +181,11 @@ namespace mcrl2::lps
       discovered.insert(s0);
       discover_state(s0);
 
-      while (!todo.empty() && !m_must_abort)
+      while (!todo.empty() && !search_must_stop(stop_search))
       {
         const state* s = &todo.back().first;
         std::list<transition>* E = &todo.back().second;
-        while (!E->empty())
+        while (!E->empty() && !search_must_stop(stop_search))
         {
           transition e = E->front();
           const auto& a = e.action;
@@ -225,7 +229,6 @@ namespace mcrl2::lps
         todo.pop_back();
         finish_state(0, *s);  // TODO: Make thread safe
       }
-      m_must_abort = false;
     }
 
     template <bool Stochastic, bool Timed, typename Specification>

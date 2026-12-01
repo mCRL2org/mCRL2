@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -456,6 +456,11 @@ class divergence_detector
       std::unordered_set<lps::state> discovered;
       data::data_expression_list process_parameter_undo = explorer.process_parameter_values();
 
+      // Ends the search below as soon as a loop is found. This must not use explorer.abort(): that would also end the
+      // exploration from which this divergence check is called.
+      bool loop_found = false;
+      auto stop_search = [&]() { return loop_found; };
+
       if (dfs_recursive)
       {
         std::unordered_set<lps::state> gray;
@@ -488,10 +493,11 @@ class divergence_detector
               result = true;
             }
             mCRL2log(log::log_level_t::info) << ".\n";
-            //--- Workaround for Visual Studio 2019 ---//
-            // explorer.abort();
-            static_cast<lps::abortable&>(explorer).abort();
-          }
+            loop_found = true;
+          },
+          utilities::skip(), // forward_or_cross_edge
+          utilities::skip(), // finish_state
+          stop_search
         );
       }
       else
@@ -524,10 +530,11 @@ class divergence_detector
               result = true;
             }
             mCRL2log(log::log_level_t::info) << ".\n";
-            //--- Workaround for Visual Studio 2019 ---//
-            // explorer.abort();
-            static_cast<lps::abortable&>(explorer).abort();
-          }
+            loop_found = true;
+          },
+          utilities::skip(), // forward_or_cross_edge
+          utilities::skip(), // finish_state
+          stop_search
         );
       }
       explorer.set_process_parameter_values(process_parameter_undo);
