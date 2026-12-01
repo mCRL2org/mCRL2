@@ -47,6 +47,12 @@
 
 namespace mcrl2::lps {
 
+/// \brief The default stop condition of the depth-first searches of the explorer: never stop early.
+struct never_stop
+{
+  bool operator()() const { return false; }
+};
+
 template <bool Stochastic, bool Timed, typename Specification>
 class explorer: public abortable
 {
@@ -789,6 +795,16 @@ class explorer: public abortable
     }
 
   private:
+    /// \brief Returns true if a depth-first search must stop, for one of two separate reasons:
+    /// - the whole exploration is aborted (abort(), e.g. on Ctrl-C). A search must not reset this, as it cannot tell
+    ///   who requested it;
+    /// - the caller is done with this search (stop_search(), e.g. a loop was found). The exploration continues.
+    template <typename StopSearch>
+    bool search_must_stop(const StopSearch& stop_search) const
+    {
+      return m_must_abort || stop_search();
+    }
+
     bool is_confluent_tau(const multi_action& a)
     {
       if (a.actions().empty())
@@ -1133,6 +1149,7 @@ class explorer: public abortable
 
     // --- Recursive DFS (core) ---------------------------------------------
     // pre: s0 is in normal form
+    // Stops when search_must_stop(stop_search) holds. To end only this search, use stop_search, not abort().
     // N.B. Does not support stochastic specifications!
     template <
       typename SummandSequence,
@@ -1141,7 +1158,8 @@ class explorer: public abortable
       typename TreeEdge = utilities::skip,
       typename BackEdge = utilities::skip,
       typename ForwardOrCrossEdge = utilities::skip,
-      typename FinishState = utilities::skip
+      typename FinishState = utilities::skip,
+      typename StopSearch = never_stop
     >
     void generate_state_space_dfs_recursive(
       const state& s0,
@@ -1154,7 +1172,8 @@ class explorer: public abortable
       TreeEdge tree_edge = TreeEdge(),
       BackEdge back_edge = BackEdge(),
       ForwardOrCrossEdge forward_or_cross_edge = ForwardOrCrossEdge(),
-      FinishState finish_state = FinishState()
+      FinishState finish_state = FinishState(),
+      StopSearch stop_search = StopSearch()
     );
 
     // --- Recursive DFS (entry point) ---------------------------------------
@@ -1178,6 +1197,7 @@ class explorer: public abortable
 
     // --- Iterative DFS (core) ----------------------------------------------
     // pre: s0 is in normal form
+    // Stops in the same way as the recursive DFS, see above.
     // N.B. Does not support stochastic specifications!
     template <
       typename SummandSequence,
@@ -1186,7 +1206,8 @@ class explorer: public abortable
       typename TreeEdge = utilities::skip,
       typename BackEdge = utilities::skip,
       typename ForwardOrCrossEdge = utilities::skip,
-      typename FinishState = utilities::skip
+      typename FinishState = utilities::skip,
+      typename StopSearch = never_stop
     >
     void generate_state_space_dfs_iterative(
       const state& s0,
@@ -1198,7 +1219,8 @@ class explorer: public abortable
       TreeEdge tree_edge = TreeEdge(),
       BackEdge back_edge = BackEdge(),
       ForwardOrCrossEdge forward_or_cross_edge = ForwardOrCrossEdge(),
-      FinishState finish_state = FinishState()
+      FinishState finish_state = FinishState(),
+      StopSearch stop_search = StopSearch()
     );
 
     // --- Iterative DFS (entry point) ---------------------------------------

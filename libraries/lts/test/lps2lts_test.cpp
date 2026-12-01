@@ -802,4 +802,116 @@ BOOST_AUTO_TEST_CASE(test_whether_action_a_b_and_b_a_are_the_same)   // Related 
   check_lps2lts_specification(spec, 1, 2, 2);
 }
 
+// The tests below check that divergence detection does not interfere with aborting the state space generation.
+// Divergence detection runs a separate depth-first search from every discovered state, and stops that search when it
+// finds a tau loop. That search used to stop by aborting the explorer, and then reset the abort flag. See #2031.
 
+static lps::explorer_options divergence_test_options(bool dfs_recursive)
+{
+  lps::explorer_options options;
+  options.rewrite_strategy = data::rewrite_strategy::jitty;
+  options.search_strategy = lps::exploration_strategy::es_breadth;
+  options.trace_prefix = "lps2lts_test_divergence";
+  options.save_at_end = true;
+  options.detect_divergence = true;
+  options.dfs_recursive = dfs_recursive;
+  return options;
+}
+
+static lts::lts_aut_t generate_aut(const std::string& lps_text, const lps::explorer_options& options)
+{
+  lps::stochastic_specification stochastic_lpsspec;
+  parse_lps(lps_text, stochastic_lpsspec);
+  lps::specification lpsspec = lps::remove_stochastic_operators(stochastic_lpsspec);
+  lts::lts_aut_t result;
+  std::string outputfile = "lps2lts_test_divergence.aut";
+  std::unique_ptr<lts::lts_builder> builder = create_lts_builder(lpsspec, options, result.type());
+  generate_state_space<false, false>(lpsspec, *builder, outputfile, options);
+  result.load(outputfile);
+  std::remove(outputfile.c_str());
+  return result;
+}
+
+// Finding a divergence must not end the generation of the state space. With the recursive search, only the first
+// divergent state was found and the LTS was truncated.
+BOOST_AUTO_TEST_CASE(test_divergence_detection_does_not_truncate_the_lts)
+{
+  std::string spec("act  a, b;\n"
+                   "proc P(n: Nat) =\n"
+                   "       (n < 3) -> a . P(n = n + 1)\n"
+                   "     + (n == 3) -> tau . P(n = 4)\n"
+                   "     + (n == 4) -> tau . P(n = 3)\n"
+                   "     + (n == 4) -> b . P(n = 0);\n"
+                   "init P(0);\n");
+  for (bool dfs_recursive: {false, true})
+  {
+    lts::lts_aut_t result = generate_aut(spec, divergence_test_options(dfs_recursive));
+    BOOST_CHECK_EQUAL(result.num_states(), 5u);
+    BOOST_CHECK_EQUAL(result.num_transitions(), 6u);
+  }
+}
+
+// An abort requested while the transitions of a state are generated must survive the divergence checks of the states
+// that are discovered after it. Here action c is found on the first transition of the initial state, and with
+// max_traces = 1 the generation is aborted. The states 2, 3 and 4 are discovered after that, and their divergence
+// checks used to undo the abort, so that the generation continued.
+BOOST_AUTO_TEST_CASE(test_divergence_detection_keeps_an_earlier_abort)
+{
+  std::string spec("act  a, b, c;\n"
+                   "proc P(n: Nat) =\n"
+                   "       (n < 40) -> c . P(n = n + 1)\n"
+                   "     + (n < 40) -> b . P(n = n + 2)\n"
+                   "     + (n < 40) -> a . P(n = n + 3)\n"
+                   "     + (n < 40) -> a . P(n = n + 4);\n"
+                   "init P(0);\n");
+  for (bool dfs_recursive: {false, true})
+  {
+    lps::explorer_options options = divergence_test_options(dfs_recursive);
+    options.detect_action = true;
+    options.trace_actions.insert(core::identifier_string("c"));
+    options.generate_traces = true;
+    options.max_traces = 1;
+    lts::lts_aut_t result = generate_aut(spec, options);
+    std::remove("lps2lts_test_divergence_act_0_c.trc");
+    BOOST_CHECK_EQUAL(result.num_states(), 5u);
+    BOOST_CHECK_EQUAL(result.num_transitions(), 4u);
+  }
+}
+
+// A depth-first search must not clear an abort that was requested before or during it, for example by the user
+// pressing Ctrl-C while the divergence detector is searching.
+BOOST_AUTO_TEST_CASE(test_depth_first_search_keeps_an_abort)
+{
+  std::string spec("act  a;\n"
+                   "proc P(n: Nat) =\n"
+                   "       (n < 3) -> a . P(n = n + 1)\n"
+                   "     + (n < 3) -> tau . P(n = n + 1);\n"
+                   "init P(0);\n");
+  lps::stochastic_specification stochastic_lpsspec;
+  parse_lps(spec, stochastic_lpsspec);
+  lps::specification lpsspec = lps::remove_stochastic_operators(stochastic_lpsspec);
+  for (bool dfs_recursive: {false, true})
+  {
+    lps::explorer_options options = divergence_test_options(dfs_recursive);
+    data::rewriter rewr
+      = lps::construct_rewriter(lpsspec, options.rewrite_strategy, options.remove_unused_rewrite_rules);
+    lps::explorer<false, false, lps::specification> explorer(lpsspec, options, rewr);
+
+    explorer.abort();
+    if (dfs_recursive)
+    {
+      explorer.generate_state_space_dfs_recursive(false);
+    }
+    else
+    {
+      explorer.generate_state_space_dfs_iterative(false);
+    }
+
+    // The exploration is still aborted, so only the initial state is discovered.
+    std::size_t number_of_states = 0;
+    explorer.generate_state_space(false,
+      [&](std::size_t /* thread_index */, const lps::state& /* s */, std::size_t /* s_index */)
+      { ++number_of_states; });
+    BOOST_CHECK_EQUAL(number_of_states, 1u);
+  }
+}
