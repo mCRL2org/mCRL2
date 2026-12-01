@@ -10,11 +10,17 @@
 #ifndef MCRL2_LPSCLEAVE_UTILITY_H
 #define MCRL2_LPSCLEAVE_UTILITY_H
 
+#include "mcrl2/atermpp/aterm_structural_order.h"
 #include "mcrl2/lps/stochastic_specification.h"
 #include "mcrl2/utilities/text_utility.h"
 
 namespace mcrl2
 {
+
+/// Sets whose iteration order determines the output (synchronisation arguments, quantified variables, the order of
+/// clauses). The structural order makes the output independent of term addresses, so it is the same in every run.
+using variable_set = std::set<data::variable, atermpp::structural_less>;
+using expression_set = std::set<data::data_expression, atermpp::structural_less>;
 
 /// \returns True if and only if the elements of the left containers are also elements of the right container.
 template<typename Container, typename Container2>

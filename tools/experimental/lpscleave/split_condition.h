@@ -79,7 +79,7 @@ inline std::pair<cleave_condition, cleave_condition> split_condition(const data:
     const data::variable_list& left_parameters,
     const data::variable_list& right_parameters,
     const data::variable_list& summand_variables,
-    const std::set<data::variable>& synchronized)
+    const variable_set& synchronized)
 {
   assert(data::sort_bool::is_bool(condition.sort()));
 
