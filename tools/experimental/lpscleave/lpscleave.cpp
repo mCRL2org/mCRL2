@@ -11,6 +11,7 @@
 
 #include "mcrl2/data/parse.h"
 #include "mcrl2/data/join.h"
+#include "mcrl2/lps/detail/instantiate_global_variables.h"
 #include "mcrl2/lps/io.h"
 #include "mcrl2/utilities/input_output_output_tool.h"
 
@@ -63,6 +64,16 @@ public:
     }
     else
     {
+      // Instantiate the global variables once, so that both components use the same values for them. Otherwise,
+      // the tools that are applied to the components each choose a value, and these values need not be the same,
+      // for example for global variables that occur in the synchronising actions.
+      if (!spec.global_variables().empty())
+      {
+        mCRL2log(log::log_level_t::verbose) << "Instantiating " << spec.global_variables().size()
+                                            << " global variables." << std::endl;
+        lps::detail::instantiate_global_variables(spec);
+      }
+
       // Here, we should decide on a good cleaving, but for now the parameters are given by the user.
       auto parameters = project_parameters(spec.process().process_parameters(), m_parameters);
 
