@@ -35,11 +35,11 @@ subprocess.run(['lps2pbes', '-v', '-f', 'nodeadlock.mcf', 'swp_with_tanenbaums_b
 
 lpsreach = shutil.which('lpsreach')
 if lpsreach and '--long' in argv:
-    subprocess.run([lpsreach, '-v', '--cached', '--chaining', '--saturation', 'swp_with_tanenbaums_bug.lps'], check=True)
+    subprocess.run([lpsreach, '-v', '--cached', '--exploration=fixpoint-chaining', 'swp_with_tanenbaums_bug.lps'], check=True)
 
 pbessolvesymbolic = shutil.which('pbessolvesymbolic')
 if pbessolvesymbolic and '--long' in argv:
-    subprocess.run([pbessolvesymbolic, '-v', '-c', '--cached', '--chaining', '--saturation', 'swp_with_tanenbaums_bug.nodeadlock.pbes'], check=True)
+    subprocess.run([pbessolvesymbolic, '-v', '-c', '--cached', '--exploration=fixpoint-chaining', 'swp_with_tanenbaums_bug.nodeadlock.pbes'], check=True)
 
 # It is possible to generate the state space, while looking for occurrence of
 # error action, because the error action can be found without exploring the
