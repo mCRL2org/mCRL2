@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink; Threads are added by Jan Friso Groote
+// Author(s): Jan Friso Groote, Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -333,6 +333,10 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
          if (options.generate_traces)
          {
            parser.error("Option 'trace' can only be used in single thread mode.");
+         }
+         if (options.detect_divergence)
+         {
+           parser.error("Option 'divergence' can only be used in single thread mode.");
          }
       }
 

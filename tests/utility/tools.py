@@ -157,6 +157,7 @@ class Tool(object):
         self.parse_boolean_regexes(text, 'has-deadlock'       , [r'deadlock-detect: deadlock found', r'Deadlock found'])
         self.parse_boolean_regexes(text, 'has-divergence'     , [r'divergence-detect: divergence found', r'Divergent state found'])
         self.parse_boolean(text, 'has-nondeterminism'         , r'Nondeterministic state found')
+        self.parse_number_list(text, 'divergent-states'       , r'Divergent state found \(state index: (\d+)\)')
 
     # If no_paths is True, then all paths in the command are excluded
     def command(self, working_directory = None, no_paths = False):
