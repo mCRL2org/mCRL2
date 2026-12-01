@@ -676,6 +676,35 @@ BOOST_AUTO_TEST_CASE(coins_simulate_dice)   // Example from the probabilistic ex
   check_lps2lts_specification(spec, 26, 26, 9);
 } 
 
+// Issue #2025: confluence reduction is not supported for stochastic specifications. Requesting it must not
+// silently drop the confluent summands, which would leave only the deadlocked initial state here.
+BOOST_AUTO_TEST_CASE(test_confluence_stochastic)
+{
+  std::string spec(
+    "act  ctau, a;\n"
+    "\n"
+    "proc P(n: Nat) =\n"
+    "       (n == 0) ->\n"
+    "         ctau .\n"
+    "         P(n = 1)\n"
+    "     + (n == 1) ->\n"
+    "         a .\n"
+    "         dist c: Bool[1 / 2] .\n"
+    "         P(n = if(c, 2, 3))\n"
+    "     + delta;\n"
+    "\n"
+    "init P(0);\n"
+  );
+  check_lps2lts_specification(spec, 4, 2, 3);
+
+  lps::stochastic_specification lpsspec;
+  parse_lps(spec, lpsspec);
+  BOOST_CHECK_THROW(run_generatelts(lpsspec, data::rewrite_strategy::jitty, lps::exploration_strategy::es_breadth,
+                                    lts::lts_type::lts_aut, "test_confluence_stochastic.aut", "ctau"),
+                    mcrl2::runtime_error);
+  std::remove("test_confluence_stochastic.aut");
+}
+
 BOOST_AUTO_TEST_CASE(test_whether_action_a_b_and_b_a_are_the_same)   // Related to #1595
 {
   std::string spec(

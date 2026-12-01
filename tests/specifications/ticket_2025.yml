@@ -1,0 +1,27 @@
+nodes:
+  l1:
+    type: mcrl2
+  l2:
+    type: lps
+  l3:
+    type: lts
+
+tools:
+  t1:
+    input: [l1]
+    output: [l2]
+    args: []
+    name: mcrl22lps
+  t2:
+    input: [l2]
+    output: [l3]
+    args: [-cctau]
+    name: lps2lts
+  t3:
+    input: [l3]
+    output: []
+    args: []
+    name: ltsinfo
+
+result: |
+  result = t3.value['state-count'] == 4 and t3.value['transition-count'] == 2

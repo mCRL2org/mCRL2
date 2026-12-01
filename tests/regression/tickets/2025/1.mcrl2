@@ -1,0 +1,7 @@
+% Issue #2025: lps2lts -c must not drop the confluent summands of a stochastic specification. Confluence
+% reduction is not supported for stochastic specifications, so -c is disabled and all 4 states are generated.
+act ctau, a;
+proc P(n: Nat) =
+    (n == 0) -> ctau . P(1)
+  + (n == 1) -> a . dist c: Bool[1/2] . P(if(c, 2, 3));
+init P(0);
