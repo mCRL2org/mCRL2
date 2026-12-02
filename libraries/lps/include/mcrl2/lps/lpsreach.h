@@ -188,6 +188,7 @@ class lpsreach_algorithm
       context.parallel = lace_workers() > 1;
       context.expand = &lpsreach_algorithm::saturation_expand;
       context.expand_context = this;
+      context.print_exact = m_options.print_exact;
 
       std::size_t calls = 0;
       ldd visited = symbolic::saturate(context, m_lts.initial_state, calls);

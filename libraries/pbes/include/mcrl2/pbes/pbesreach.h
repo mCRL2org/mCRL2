@@ -501,6 +501,7 @@ class pbesreach_algorithm
       context.parallel = lace_workers() > 1;
       context.expand = &pbesreach_algorithm::saturation_expand;
       context.expand_context = this;
+      context.print_exact = m_options.print_exact;
       std::size_t calls = 0;
       m_initial_vertex = initial_state();
       m_visited = symbolic::saturate(context, m_initial_vertex, calls);
