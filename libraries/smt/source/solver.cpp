@@ -158,6 +158,8 @@ native_translations initialise_native_translation(const data::data_specification
         nt.set_native_definition(less_equal(sort));
         nt.set_native_definition(greater(sort));
         nt.set_native_definition(greater_equal(sort));
+        // On the number sorts less_total coincides with <
+        nt.set_native_definition(less_total(sort), "<");
         nt.set_alternative_name(sort_real::exp(sort, sort == sort_real::real_() ? sort_int::int_() : sort_nat::nat()), "^");
         nt.set_alternative_name(sort_real::minus(sort, sort), "-");
         nt.set_alternative_name(sort_real::negate(sort), "-");
@@ -169,6 +171,7 @@ native_translations initialise_native_translation(const data::data_specification
         nt.set_native_definition(less_equal(sort));
         nt.set_native_definition(greater(sort));
         nt.set_native_definition(greater_equal(sort));
+        nt.set_native_definition(less_total(sort));
       }
       else
       {
@@ -177,6 +180,7 @@ native_translations initialise_native_translation(const data::data_specification
         nt.set_alternative_name(less_equal(sort), "@less_equal");
         nt.set_alternative_name(greater(sort), "@greater");
         nt.set_alternative_name(greater_equal(sort), "@greater_equal");
+        nt.set_alternative_name(less_total(sort), "@less_total");
       }
 
       std::string printed_sort_name = nt.sorts.find(sort) != nt.sorts.end() ? nt.sorts.find(sort)->second : translate_identifier(pp(sort));
