@@ -23,6 +23,7 @@ enum class lps_rewriter_type
 {
   simplify,
   quantifier_one_point,
+  quantifiers_inside,
   condition_one_point,
   prune_dataspec,
 };
@@ -38,6 +39,10 @@ lps_rewriter_type parse_lps_rewriter_type(const std::string& type)
   if (type == "quantifier-one-point")
   {
     return lps_rewriter_type::quantifier_one_point;
+  }
+  if (type == "quantifiers-inside")
+  {
+    return lps_rewriter_type::quantifiers_inside;
   }
   if (type == "condition-one-point")
   {
@@ -60,6 +65,8 @@ std::string print_lps_rewriter_type(const lps_rewriter_type type)
       return "simplify";
     case lps_rewriter_type::quantifier_one_point:
       return "quantifier-one-point";
+    case lps_rewriter_type::quantifiers_inside:
+      return "quantifiers-inside";
     case lps_rewriter_type::condition_one_point:
       return "condition-one-point";
     case lps_rewriter_type::prune_dataspec:
@@ -79,6 +86,8 @@ std::string description(const lps_rewriter_type type)
       return "for simplification";
     case lps_rewriter_type::quantifier_one_point :
       return "for one point rule quantifier elimination";
+    case lps_rewriter_type::quantifiers_inside:
+      return "for pushing quantifiers inside";
     case lps_rewriter_type::condition_one_point :
       return "simplify summands using equalities appearing in condition";
     case lps_rewriter_type::prune_dataspec:
