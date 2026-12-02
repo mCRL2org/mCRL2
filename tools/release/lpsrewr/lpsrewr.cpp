@@ -9,6 +9,7 @@
 
 #include "mcrl2/data/rewriter_tool.h"
 #include "mcrl2/data/rewriter.h"
+#include "mcrl2/data/rewriters/quantifiers_inside_rewriter.h"
 #include "mcrl2/lps/io.h"
 #include "mcrl2/lps/lps_rewriter_tool.h"
 #include "mcrl2/lps/lps_rewriter_type.h"
@@ -67,6 +68,11 @@ class lps_rewriter : public lps_rewriter_tool<rewriter_tool< input_output_tool >
         case lps_rewriter_type::quantifier_one_point:
         {
           one_point_rule_rewrite(spec);
+          break;
+        }
+        case lps_rewriter_type::quantifiers_inside:
+        {
+          lps::rewrite(spec, data::quantifiers_inside_rewriter());
           break;
         }
         case lps_rewriter_type::condition_one_point:
