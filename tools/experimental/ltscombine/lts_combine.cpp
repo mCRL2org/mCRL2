@@ -418,7 +418,7 @@ private:
     std::scoped_lock builder_lock(shared.lts_builder_mutex);
     for (const buffered_transition_t& transition: transitions)
     {
-      shared.progress_monitor.examine_transition();
+      shared.progress_monitor.examine_transition(thread_index);
       // The builder lock is already held, so the builder does not have to lock itself.
       shared.lts_builder.add_transition(transition.from, *transition.label, transition.to, 1);
     }
@@ -559,7 +559,10 @@ private:
       }
     });
 
-    shared.progress_monitor.finish_state(shared.states.size(thread_index), todo.size(), input.nr_of_threads);
+    shared.progress_monitor.finish_state(thread_index,
+      shared.states.size(thread_index),
+      todo.size(),
+      input.nr_of_threads);
   }
 };
 
@@ -604,7 +607,7 @@ void mcrl2::combine_lts(const combine_lts_static_context& input)
   }
 
   // Progress monitor.
-  lts::detail::progress_monitor progress_monitor(lps::exploration_strategy::es_breadth);
+  lts::detail::progress_monitor progress_monitor(lps::exploration_strategy::es_breadth, input.nr_of_threads);
 
   std::unique_ptr<combined_lts_builder> combined_lts_builder;
   lts::lts_builder* lts_builder;
