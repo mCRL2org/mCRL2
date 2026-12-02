@@ -241,6 +241,28 @@ BOOST_AUTO_TEST_CASE(test_two_equations_shared_params)
   BOOST_CHECK((abstracted_names(final_state, "X") == std::set<std::string>{}));
 }
 
+// Regression: the under-approximation may contain a PBES quantifier whose body was
+// simplified by the abstraction. Pruning the data specification dropped the
+// system-defined constructors of Nat, so the quantifier could no longer be
+// enumerated and the structure graph solver threw an exception.
+BOOST_AUTO_TEST_CASE(test_quantifiers_after_abstraction)
+{
+  const std::string text = R"pbes(pbes
+mu X0 = ((!((!X2) && ((exists u:Nat.((val(u < 3)) || (val(false)))) && (!X3(false, true))))) || (X0)) && ((!(forall u:Nat.((val(u < 3)) && ((val(false)) || (val(false)))))) && (val(true)));
+mu X1(n:Nat) = (forall w:Nat.((val(w < 3)) && (((exists u:Nat.((val(u < 3)) || (val(u < 3)))) || ((!(X2)) => (X0))) || (!(((val(n < 3)) || (val(false))) || (!X1(0))))))) && (val(n > 1));
+nu X2 = (val(false)) || ((((!(val(true))) && (X1(1))) => (!X3(true, true))) => (((!(X2)) || (val(true))) => (val(true))));
+nu X3(c:Bool, b:Bool) = (!(val(false))) => (((X1(1)) || ((!X2) => (val(c)))) || (((val(c)) => (val(false))) || (X0)));
+init X0;
+)pbes";
+  pbes p = txt2pbes(text, false);
+  algorithms::normalize(p);
+  pbescegps_iterator iterator;
+  abstract_param_state final_state;
+  BOOST_CHECK(iterator.run_cegps_algorithm(p, default_options(), final_state));
+  BOOST_CHECK((abstracted_names(final_state, "X3") == std::set<std::string>{"b", "c"}));
+  BOOST_CHECK((abstracted_names(final_state, "X1") == std::set<std::string>{"n"}));
+}
+
 // Regression: the candidate PVI comparison in select_variable advanced the
 // successor iterator for abstracted parameters as well, misaligning it with
 // the candidate iterator; the prematurely exhausted successor iterator was

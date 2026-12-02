@@ -280,6 +280,8 @@ public:
     {
       pbessolve_options options2;
       options2.rewrite_strategy = options.rewrite_strategy;
+      options2.replace_constants_by_variables = true;
+      options2.remove_unused_rewrite_rules = true;
       options2.optimization = options.optimization;
       options2.number_of_threads = options.number_of_threads;
 

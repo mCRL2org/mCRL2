@@ -110,7 +110,7 @@ inline std::istream& operator>>(std::istream& is, var_choice_strategy& strategy)
 struct pbescegps_options
 {
   data::rewrite_strategy rewrite_strategy = data::rewrite_strategy::jitty;
-  partial_solve_strategy optimization = partial_solve_strategy::no_optimisation;
+  partial_solve_strategy optimization = partial_solve_strategy::propagate_solved_equations_using_substitution;
   bool init_control_flow = false;
   bool solve_symbolic = false;
   bool solve_symbolic_lazy = false; // solve and refine in-process, lazily querying the symbolic game
@@ -130,6 +130,30 @@ struct pbescegps_options
   bool use_solution_cache = true; // if false, never reuse a previously solved approximation with the same remaining
                                   // parameters (pbesfindabs disables this so every set is solved independently)
 };
+
+inline std::ostream& operator<<(std::ostream& out, const pbescegps_options& options)
+{
+  out << "rewrite-strategy = " << options.rewrite_strategy << std::endl;
+  out << "optimization = " << static_cast<int>(options.optimization) << std::endl;
+  out << "init-cfp = " << std::boolalpha << options.init_control_flow << std::endl;
+  out << "solve-symbolic = " << std::boolalpha << options.solve_symbolic << std::endl;
+  out << "solve-symbolic-lazy = " << std::boolalpha << options.solve_symbolic_lazy << std::endl;
+  out << "symbolic-structure-graph = " << std::boolalpha << options.symbolic_structure_graph << std::endl;
+  out << "symbolic-structure-graph-complete = " << std::boolalpha << options.symbolic_structure_graph_complete
+      << std::endl;
+  out << "stategraph = " << std::boolalpha << options.stategraph << std::endl;
+  out << "var-choice = " << options.var_choice << std::endl;
+  out << "solve-symbolic-args = " << options.solve_symbolic_args << std::endl;
+  out << "threads = " << options.number_of_threads << std::endl;
+  out << "initial-state = " << options.initial_state_file << std::endl;
+  out << "instantiate-infinite-quantifier-guards = " << std::boolalpha
+      << options.instantiate_infinite_quantifier_guards << std::endl;
+  out << "rules-ideal = " << std::boolalpha << options.rules_ideal << std::endl;
+  out << "ruling = " << options.ruling_file << std::endl;
+  out << "minimum-ruling-strength = " << options.minimum_ruling_strength << std::endl;
+  out << "use-solution-cache = " << std::boolalpha << options.use_solution_cache << std::endl;
+  return out;
+}
 
 // True when the ruling relation is needed: to prioritise parameters, enforce the
 // order-ideal invariant, or write it to a file.

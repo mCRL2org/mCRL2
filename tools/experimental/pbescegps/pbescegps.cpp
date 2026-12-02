@@ -97,7 +97,14 @@ protected:
     m_options.solve_symbolic_lazy = parser.has_option("symbolic-structure-graph-lazy");
     m_options.stategraph = parser.has_option("stategraph");
     m_options.solve_symbolic_args = parser.option_argument_as<std::string>("solve-symbolic-args");
-    m_options.optimization = parser.option_argument_as<partial_solve_strategy>("optimization");
+    if (parser.has_option("long-strategy"))
+    {
+      m_options.optimization = parser.option_argument_as<partial_solve_strategy>("long-strategy");
+    }
+    else
+    {
+      m_options.optimization = partial_solve_strategy_from_short(parser.option_argument_as<int>("optimization"));
+    }
     m_options.number_of_threads = number_of_threads();
     m_options.initial_state_file = parser.option_argument_as<std::string>("initial-state");
     m_options.ruling_file = parser.option_argument("ruling");
@@ -119,8 +126,18 @@ protected:
       'g');
     desc.add_option("stategraph", "Use stategraph for each under and overapproximation.");
     desc.add_option("optimization",
+      utilities::make_enum_argument<int>("STRATEGY")
+        .add_value_desc(0, "No on-the-fly solving is applied", true)
+        .add_value_desc(1, "Propagate solved equations using an attractor.")
+        .add_value_desc(2, "Detect winning loops.")
+        .add_value_desc(3, "Solve subgames using a fatal attractor.")
+        .add_value_desc(4, "Solve subgames using the solver."),
+      "Use optimization STRATEGY while solving approximations. Strategies 1-4 periodically apply on-the-fly "
+      "solving, which may lead to early termination.",
+      's');
+    desc.add_hidden_option("long-strategy",
       utilities::make_enum_argument<partial_solve_strategy>("STRATEGY")
-        .add_value_desc(partial_solve_strategy::no_optimisation, "Do not apply any optimizations.", true)
+        .add_value_desc(partial_solve_strategy::no_optimisation, "Do not apply any optimizations.")
         .add_value_desc(partial_solve_strategy::remove_self_loops, "Remove self loops.")
         .add_value_desc(partial_solve_strategy::propagate_solved_equations_using_substitution,
           "Propagate solved equations using substitution.")
@@ -135,8 +152,8 @@ protected:
         .add_value_desc(partial_solve_strategy::solve_subgames_using_solver, "Solve subgames using the solver.")
         .add_value_desc(partial_solve_strategy::detect_winning_loops_original,
           "Detect winning loops (original version)."),
-      "Use optimization STRATEGY while solving approximations.",
-      's');
+      "use strategy STRATEGY (N.B. This is a developer option that overrides --optimization)",
+      'l');
     desc.add_option("solve-symbolic-args",
       utilities::make_optional_argument("STR", ""),
       "Solve the PBES symbolically using the following arguments. Without "

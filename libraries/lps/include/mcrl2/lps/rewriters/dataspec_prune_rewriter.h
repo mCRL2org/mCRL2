@@ -56,7 +56,7 @@ class dataspec_prune_rewriter
       
         data::data_specification data_spec = data::data_specification(p.data().user_defined_sorts(),
             p.data().user_defined_aliases(),
-            p.data().user_defined_constructors(),
+            p.data().constructors(),
             mappings,
             equations);
       
