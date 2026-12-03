@@ -1,4 +1,4 @@
-// Author(s): Jan Friso Groote
+// Author(s): Jan Friso Groote, Jeroen Keiren
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -28,76 +28,46 @@ namespace mcrl2::lps
 namespace detail
 {
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
-  inline utilities::big_natural_number make_bnn_nat(const data::data_expression& n)
+  inline utilities::big_natural_number make_bnn(const std::vector<std::size_t>& number_vector)
   {
     utilities::big_natural_number result;
-    data::data_expression const* n_walker=&n;
-    while (data::sort_nat::is_concat_digit_application(*n_walker))
+    for (const std::size_t w: number_vector)
     {
-      result.push_back(atermpp::down_cast<data::machine_number>(data::sort_nat::arg2(*n_walker)).value());
-      n_walker=&data::sort_nat::arg1(*n_walker);
-    }
-    std::size_t v=atermpp::down_cast<data::machine_number>(data::sort_nat::arg(*n_walker)).value();
-    assert(data::sort_nat::is_most_significant_digit_nat_application(*n_walker));
-    if (v>0) 
-    {
-      result.push_back(v);
+      result.push_back(w);
     }
     return result;
+  }
+
+  inline std::vector<std::size_t> number_vector(const utilities::big_natural_number& b)
+  {
+    std::vector<std::size_t> result;
+    result.reserve(b.size());
+    for (std::size_t i = 0; i < b.size(); ++i)
+    {
+      result.push_back(b[i]);
+    }
+    return result;
+  }
+
+  inline utilities::big_natural_number make_bnn_nat(const data::data_expression& n)
+  {
+    return make_bnn(data::detail::number_vector_from_nat(n));
   }
 
   inline utilities::big_natural_number make_bnn_pos(const data::data_expression& n)
   {
-    utilities::big_natural_number result;
-    data::data_expression const* n_walker=&n;
-    while (data::sort_pos::is_concat_digit_application(*n_walker))
-    {
-      result.push_back(atermpp::down_cast<data::machine_number>(data::sort_pos::arg2(*n_walker)).value());
-      n_walker=&data::sort_pos::arg1(*n_walker);
-    }
-    assert(data::sort_pos::is_most_significant_digit_application(*n_walker));
-    result.push_back(atermpp::down_cast<data::machine_number>(data::sort_pos::arg(*n_walker)).value());
-    return result;
+    return make_bnn(data::detail::number_vector_from_pos(n));
   }
 
   inline data::data_expression make_nat_bnn(const utilities::big_natural_number& b)
   {
-    std::size_t pos=b.size();
-    if (pos==0)
-    {
-      return data::sort_nat::nat(0);
-    }
-    data::data_expression result;
-    data::data_expression word;
-    pos--;
-    data::make_machine_number(word, b[pos]);
-    data::sort_nat::make_most_significant_digit_nat(result, word);
-    while (pos>0) 
-    {
-      pos--;
-      data::make_machine_number(word, b[pos]);
-      data::sort_nat::make_concat_digit(result, result, word);
-    }
-    return result;
+    return data::detail::nat_from_number_vector(number_vector(b));
   }
 
   inline data::data_expression make_pos_bnn(const utilities::big_natural_number& b)
   {
-    std::size_t pos=b.size();
-    assert(pos>0);
-
-    data::data_expression result;
-    data::data_expression word;
-    pos--;
-    data::make_machine_number(word, b[pos]);
-    data::sort_pos::make_most_significant_digit(result, word);
-    while (pos>0) 
-    {
-      pos--;
-      data::make_machine_number(word, b[pos]);
-      data::sort_pos::make_concat_digit(result, result, word);
-    }
-    return result;
+    assert(b.size() > 0);
+    return data::detail::pos_from_number_vector(number_vector(b));
   }
 #endif
 
@@ -183,15 +153,20 @@ class probabilistic_data_expression: public data::data_expression
       }
       const data_expression& this_enumerator_arg=data::sort_int::arg(this_enumerator);
       const data_expression& other_enumerator_arg=data::sort_int::arg(other_enumerator);
-      if (data::sort_nat::is_most_significant_digit_nat_application(this_enumerator_arg) &&
-          data::sort_nat::is_most_significant_digit_nat_application(other_enumerator_arg) &&
-          data::sort_pos::is_most_significant_digit_application(this_denominator) &&
-          data::sort_pos::is_most_significant_digit_application(other_denominator))
+      const std::optional<std::size_t> this_enumerator_word
+        = data::detail::natural_constant_as_word(this_enumerator_arg);
+      const std::optional<std::size_t> other_enumerator_word
+        = data::detail::natural_constant_as_word(other_enumerator_arg);
+      const std::optional<std::size_t> this_denominator_word
+        = data::detail::positive_constant_as_word(this_denominator);
+      const std::optional<std::size_t> other_denominator_word
+        = data::detail::positive_constant_as_word(other_denominator);
+      if (this_enumerator_word && other_enumerator_word && this_denominator_word && other_denominator_word)
       {
-        std::size_t n_this_enumerator=atermpp::down_cast<data::machine_number>(data::sort_nat::arg(this_enumerator_arg)).value();
-        std::size_t n_other_enumerator=atermpp::down_cast<data::machine_number>(data::sort_nat::arg(other_enumerator_arg)).value();
-        std::size_t n_this_denominator=atermpp::down_cast<data::machine_number>(data::sort_pos::arg(this_denominator)).value();
-        std::size_t n_other_denominator=atermpp::down_cast<data::machine_number>(data::sort_pos::arg(other_denominator)).value();
+        std::size_t n_this_enumerator = *this_enumerator_word;
+        std::size_t n_other_enumerator = *other_enumerator_word;
+        std::size_t n_this_denominator = *this_denominator_word;
+        std::size_t n_other_denominator = *other_denominator_word;
         //
         // Removing the common denominators makes the multiplication slightly smaller, keeping the
         // numbers hopefully slightly more often in the 64 bit boundary of digits. 
@@ -430,15 +405,20 @@ assert(data::sort_bool::false_()==m_rewriter()(data::less(*this,other)));
       }
       const data_expression& this_enumerator_arg=data::sort_int::arg(this_enumerator);
       const data_expression& other_enumerator_arg=data::sort_int::arg(other_enumerator);
-      if (data::sort_nat::is_most_significant_digit_nat_application(this_enumerator_arg) &&
-          data::sort_nat::is_most_significant_digit_nat_application(other_enumerator_arg) &&
-          data::sort_pos::is_most_significant_digit_application(this_denominator) &&
-          data::sort_pos::is_most_significant_digit_application(other_denominator))
+      const std::optional<std::size_t> this_enumerator_word
+        = data::detail::natural_constant_as_word(this_enumerator_arg);
+      const std::optional<std::size_t> other_enumerator_word
+        = data::detail::natural_constant_as_word(other_enumerator_arg);
+      const std::optional<std::size_t> this_denominator_word
+        = data::detail::positive_constant_as_word(this_denominator);
+      const std::optional<std::size_t> other_denominator_word
+        = data::detail::positive_constant_as_word(other_denominator);
+      if (this_enumerator_word && other_enumerator_word && this_denominator_word && other_denominator_word)
       {
-        std::size_t n_this_enumerator=atermpp::down_cast<data::machine_number>(data::sort_nat::arg(this_enumerator_arg)).value();
-        std::size_t n_other_enumerator=atermpp::down_cast<data::machine_number>(data::sort_nat::arg(other_enumerator_arg)).value();
-        std::size_t n_this_denominator=atermpp::down_cast<data::machine_number>(data::sort_pos::arg(this_denominator)).value();
-        std::size_t n_other_denominator=atermpp::down_cast<data::machine_number>(data::sort_pos::arg(other_denominator)).value();
+        std::size_t n_this_enumerator = *this_enumerator_word;
+        std::size_t n_other_enumerator = *other_enumerator_word;
+        std::size_t n_this_denominator = *this_denominator_word;
+        std::size_t n_other_denominator = *other_denominator_word;
         std::size_t left_carry=0;
         std::size_t right_carry=0;
         std::size_t left_result=utilities::detail::multiply_single_number(n_this_enumerator,n_other_denominator, left_carry);

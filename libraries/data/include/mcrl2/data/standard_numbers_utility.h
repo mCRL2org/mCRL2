@@ -1,4 +1,4 @@
-// Author(s): Jeroen van der Wulp
+// Author(s): Jeroen Keiren, Jeroen van der Wulp
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -12,6 +12,7 @@
 #ifndef MCRL2_DATA_STANDARD_NUMBERS_UTILITY_H
 #define MCRL2_DATA_STANDARD_NUMBERS_UTILITY_H
 
+#include <optional>
 #include <ranges>
 
 #include "mcrl2/data/standard_utility.h"
@@ -278,6 +279,127 @@ inline std::vector< size_t > number_string_to_vector_number(const std::string& s
   
   return result;
 } 
+
+// The functions below are the only places that know how numbers are represented as digit terms.
+// A number vector holds the words of a number in base 2^64, least significant word first.
+
+/// \brief Removes the most significant words of a number vector that are zero.
+inline void remove_leading_zero_words(std::vector<std::size_t>& v)
+{
+  while (!v.empty() && v.back() == 0)
+  {
+    v.pop_back();
+  }
+}
+
+/// \brief The digit term of sort Pos of the positive number w.
+inline data_expression pos_from_word(const std::size_t w)
+{
+  assert(w > 0);
+  return sort_pos::most_significant_digit(machine_number(w));
+}
+
+/// \brief The digit term of sort Nat of the number w.
+inline data_expression nat_from_word(const std::size_t w)
+{
+  return sort_nat::most_significant_digit_nat(machine_number(w));
+}
+
+/// \brief The digit term of sort Pos of the number with number vector v.
+/// \pre The number is not zero.
+inline data_expression pos_from_number_vector(std::vector<std::size_t> v)
+{
+  remove_leading_zero_words(v);
+  assert(!v.empty());
+  data_expression result = sort_pos::most_significant_digit(machine_number(v.back()));
+  for (std::size_t i = v.size() - 1; i > 0; --i)
+  {
+    result = sort_pos::concat_digit(result, machine_number(v[i - 1]));
+  }
+  return result;
+}
+
+/// \brief The digit term of sort Nat of the number with number vector v.
+inline data_expression nat_from_number_vector(std::vector<std::size_t> v)
+{
+  remove_leading_zero_words(v);
+  if (v.empty())
+  {
+    return nat_from_word(0);
+  }
+  data_expression result = sort_nat::most_significant_digit_nat(machine_number(v.back()));
+  for (std::size_t i = v.size() - 1; i > 0; --i)
+  {
+    result = sort_nat::concat_digit(result, machine_number(v[i - 1]));
+  }
+  return result;
+}
+
+/// \brief The number vector of a positive constant, without most significant words that are zero.
+inline std::vector<std::size_t> number_vector_from_pos(const data_expression& n)
+{
+  std::vector<std::size_t> result;
+  const data_expression* walker = &n;
+  while (sort_pos::is_concat_digit_application(*walker))
+  {
+    result.push_back(atermpp::down_cast<machine_number>(sort_pos::arg2(*walker)).value());
+    walker = &sort_pos::arg1(*walker);
+  }
+  assert(sort_pos::is_most_significant_digit_application(*walker));
+  result.push_back(atermpp::down_cast<machine_number>(sort_pos::arg(*walker)).value());
+  remove_leading_zero_words(result);
+  return result;
+}
+
+/// \brief The number vector of a natural constant, without most significant words that are zero;
+///        empty for 0.
+inline std::vector<std::size_t> number_vector_from_nat(const data_expression& n)
+{
+  std::vector<std::size_t> result;
+  const data_expression* walker = &n;
+  while (sort_nat::is_concat_digit_application(*walker))
+  {
+    result.push_back(atermpp::down_cast<machine_number>(sort_nat::arg2(*walker)).value());
+    walker = &sort_nat::arg1(*walker);
+  }
+  assert(sort_nat::is_most_significant_digit_nat_application(*walker));
+  result.push_back(atermpp::down_cast<machine_number>(sort_nat::arg(*walker)).value());
+  remove_leading_zero_words(result);
+  return result;
+}
+
+/// \brief The value of a positive constant if it is a single digit whose value fits in a machine
+///        word, and no value otherwise.
+inline std::optional<std::size_t> positive_constant_as_word(const data_expression& n)
+{
+  if (sort_pos::is_most_significant_digit_application(n) && is_machine_number(sort_pos::arg(n)))
+  {
+    return atermpp::down_cast<machine_number>(sort_pos::arg(n)).value();
+  }
+  return std::nullopt;
+}
+
+/// \brief The value of a natural constant if it is a single digit, and no value otherwise.
+inline std::optional<std::size_t> natural_constant_as_word(const data_expression& n)
+{
+  if (sort_nat::is_most_significant_digit_nat_application(n) && is_machine_number(sort_nat::arg(n)))
+  {
+    return atermpp::down_cast<machine_number>(sort_nat::arg(n)).value();
+  }
+  return std::nullopt;
+}
+
+/// \brief The value of a number vector as a floating point number.
+template<class NUMERIC_TYPE>
+NUMERIC_TYPE number_vector_to_floating_point(const std::vector<std::size_t>& v)
+{
+  NUMERIC_TYPE result = 0;
+  for (std::size_t i = v.size(); i > 0; --i)
+  {
+    result = result * pow(2.0, 64) + v[i - 1];
+  }
+  return result;
+}
 #endif
 
 } // namespace detail
@@ -295,7 +417,7 @@ inline data_expression pos(const T t)
 
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
   static_assert(sizeof(T)<=sizeof(std::size_t),"Can only convert numbers up till a size_t.");
-  return sort_pos::most_significant_digit(machine_number(t));
+  return detail::pos_from_word(t);
 #else
   std::vector< bool > bits;
   bits.reserve(8 * sizeof(T));
@@ -321,16 +443,7 @@ inline data_expression pos(const T t)
 inline data_expression pos(const std::string& n)
 {
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
-  std::vector<std::size_t> number_vector= detail::number_string_to_vector_number(n);
-
-  assert(!detail::is_zero_number_vector(number_vector));
-
-  data_expression result=most_significant_digit(machine_number(number_vector.back()));
-  for(std::size_t i=number_vector.size()-1; i>0; --i)
-  {
-    result = sort_pos::concat_digit(result,machine_number(number_vector.at(i-1)));
-  }
-  return result;
+  return detail::pos_from_number_vector(detail::number_string_to_vector_number(n));
 
 #else
   std::vector< char > number_as_vector(detail::string_to_vector_number(n));
@@ -383,19 +496,7 @@ inline
 std::string positive_constant_as_string(const data_expression& n_in)
 {
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
-  std::vector<std::size_t> number_vector;
-  data_expression n=n_in;
-
-  while (sort_pos::is_concat_digit_application(n))
-  {
-    number_vector.push_back(atermpp::down_cast<machine_number>(sort_pos::arg2(n)).value());
-    n = sort_pos::arg1(n);
-  }
-
-  assert(sort_pos::is_most_significant_digit_application(n));
-  number_vector.push_back(atermpp::down_cast<machine_number>(sort_pos::arg(n)).value());
-
-  return detail::number_vector_as_string(number_vector);
+  return detail::number_vector_as_string(detail::number_vector_from_pos(n_in));
 #else
   std::vector<bool> bits;
   data_expression n=n_in;
@@ -436,23 +537,17 @@ NUMERIC_TYPE positive_constant_to_value(const data_expression& n)
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
   if constexpr (std::is_integral_v<NUMERIC_TYPE>)
   {
-    if (is_concat_digit_application(n))
+    const std::optional<std::size_t> word = detail::positive_constant_as_word(n);
+    if (!word)
     {
       throw mcrl2::runtime_error("Number " + pp(n) + " is too large to transform to a machine number.");
     }
-    assert(is_most_significant_digit_application(n));
-    assert(atermpp::down_cast<machine_number>(sort_pos::arg(n)).value()>0);
-    return atermpp::down_cast<machine_number>(sort_pos::arg(n)).value();
+    assert(*word > 0);
+    return *word;
   }
   else
   {
-    if (is_concat_digit_application(n))
-    {
-      return positive_constant_to_value<NUMERIC_TYPE>(sort_pos::arg1(n))*pow(2.0,64) +
-             atermpp::down_cast<machine_number>(sort_pos::arg2(n)).value();
-    }
-    assert(is_most_significant_digit_application(n));
-    return atermpp::down_cast<machine_number>(sort_pos::arg(n)).value();
+    return detail::number_vector_to_floating_point<NUMERIC_TYPE>(detail::number_vector_from_pos(n));
   }
 #else
   if (sort_pos::is_cdub_application(n))
@@ -483,7 +578,7 @@ inline data_expression nat(T t)
 {
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
   static_assert(sizeof(T)<=sizeof(std::size_t),"Can only convert numbers up till a size_t.");
-  return sort_nat::most_significant_digit_nat(machine_number(t));
+  return detail::nat_from_word(t);
 #else
   if (t == 0)
   {
@@ -498,18 +593,7 @@ inline data_expression nat(T t)
 inline data_expression nat(const std::string& n)
 {
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
-  std::vector<std::size_t> number_vector= detail::number_string_to_vector_number(n);
-
-  if (number_vector.empty())
-  {
-    return most_significant_digit_nat(machine_number(0));
-  }
-  data_expression result=most_significant_digit_nat(machine_number(number_vector.back()));
-  for(std::size_t i=number_vector.size()-1; i>0; --i)
-  {
-    result = sort_nat::concat_digit(result,machine_number(number_vector.at(i-1)));
-  }
-  return result;
+  return detail::nat_from_number_vector(detail::number_string_to_vector_number(n));
 #else
   std::vector< char > number_as_vector(detail::string_to_vector_number(n));
     
@@ -551,23 +635,11 @@ inline bool is_natural_constant(const data_expression& n)
 inline std::string natural_constant_as_string(const data_expression& n_in)
 {
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
-  std::vector<std::size_t> number_vector;
-  data_expression n=n_in;
-  
-  while (sort_nat::is_concat_digit_application(n))
-  { 
-    number_vector.push_back(atermpp::down_cast<machine_number>(sort_nat::arg2(n)).value());
-    n = sort_nat::arg1(n);
-  }
-
-  assert(sort_nat::is_most_significant_digit_nat_application(n));
-  number_vector.push_back(atermpp::down_cast<machine_number>(sort_nat::arg(n)).value());
-    
-  if (detail::is_zero_number_vector(number_vector))
-  { 
+  const std::vector<std::size_t> number_vector = detail::number_vector_from_nat(n_in);
+  if (number_vector.empty())
+  {
     return "0";
   }
-  
   return detail::number_vector_as_string(number_vector);
 #else
   assert(is_natural_constant(n_in));
@@ -592,22 +664,16 @@ inline NUMERIC_TYPE natural_constant_to_value(const data_expression& n)
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
   if constexpr (std::is_integral_v<NUMERIC_TYPE>)
   {
-    if (is_concat_digit_application(n))
+    const std::optional<std::size_t> word = detail::natural_constant_as_word(n);
+    if (!word)
     {
       throw mcrl2::runtime_error("Number " + pp(n) + " is too large to transform to a machine number.");
     }
-    assert(is_most_significant_digit_nat_application(n));
-    return atermpp::down_cast<machine_number>(sort_nat::arg(n)).value();
+    return *word;
   }
   else
   {
-    if (is_concat_digit_application(n))
-    {
-      return natural_constant_to_value<NUMERIC_TYPE>(sort_nat::arg1(n))*pow(2.0,64) +
-             atermpp::down_cast<machine_number>(sort_nat::arg2(n)).value();
-    }
-    assert(is_most_significant_digit_nat_application(n));
-    return atermpp::down_cast<machine_number>(sort_nat::arg(n)).value();
+    return detail::number_vector_to_floating_point<NUMERIC_TYPE>(detail::number_vector_from_nat(n));
   }
 #else
   assert(is_natural_constant(n));
@@ -628,13 +694,7 @@ inline NUMERIC_TYPE natural_constant_to_value(const data_expression& n)
 inline data_expression transform_positive_constant_to_nat(const data_expression& n)
 { 
   assert(n.sort()==sort_pos::pos());
-  if (sort_pos::is_concat_digit_application(n))
-  {
-    return sort_nat::concat_digit(transform_positive_constant_to_nat(sort_pos::arg1(n)),sort_nat::arg2(n));
-  }
-
-  assert(sort_pos::is_most_significant_digit_application(n));
-  return sort_nat::most_significant_digit_nat(sort_pos::arg(n));
+  return detail::nat_from_number_vector(detail::number_vector_from_pos(n));
 }
 
 /// \brief Translate a positive constant to a natural constant;
