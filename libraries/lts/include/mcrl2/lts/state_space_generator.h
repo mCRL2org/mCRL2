@@ -739,11 +739,11 @@ struct state_space_generator
         {
           if constexpr (Stochastic)
           {
-            builder.add_transition(s0_index, a, s1_index, s1.probabilities, number_of_threads);
+            builder.add_transition(s0_index, a, s1_index, s1.probabilities, thread_index);
           }
           else
           {
-            builder.add_transition(s0_index, a, s1_index, number_of_threads);
+            builder.add_transition(s0_index, a, s1_index, thread_index);
           }
           assert(thread_index<has_outgoing_transitions.size());
           has_outgoing_transitions[thread_index].m_bool = true;

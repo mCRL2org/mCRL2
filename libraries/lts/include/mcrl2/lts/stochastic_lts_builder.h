@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -23,7 +23,11 @@ struct stochastic_lts_builder
   // is needed to avoid duplicates.
   utilities::unordered_map_large<lps::multi_action, std::size_t> m_actions;
 
-  stochastic_lts_builder()
+  /// \brief Constructor.
+  /// \param number_of_threads The number of threads that add transitions concurrently. The builder must be
+  ///        constructed by the main thread.
+  explicit stochastic_lts_builder(std::size_t number_of_threads = 1)
+    : m_transition_buffers(number_of_threads)
   {
     lps::multi_action tau(process::action_list(), data::undefined_real());
     m_actions.emplace(std::make_pair(tau, m_actions.size()));
@@ -42,36 +46,116 @@ struct stochastic_lts_builder
   // Set the initial (stochastic) state of the LTS
   virtual void set_initial_state(const std::list<std::size_t>& targets, const std::vector<data::data_expression>& probabilities) = 0;
 
-  // Add a transition to the LTS
-  virtual void add_transition(std::size_t from,
+  /// \brief Adds a transition to the LTS.
+  /// \details With several threads, the transitions of each thread are buffered, and written in batches.
+  /// \param thread_index The index of the calling thread: 0 if there is a single thread, and 1 to n if there are n > 1
+  ///        threads. If the builder is constructed for n > 1 threads, different threads may call this function
+  ///        concurrently, but a thread index is only used by one thread.
+  void add_transition(std::size_t from,
     const lps::multi_action& a,
     const std::list<std::size_t>& targets,
     const std::vector<data::data_expression>& probabilities,
-    std::size_t number_of_threads = 1)
-    = 0;
+    std::size_t thread_index = 0)
+  {
+    if (!m_transition_buffers.enabled())
+    {
+      write_transition(from, a, targets, probabilities);
+      return;
+    }
 
-  // Add actions and states to the LTS
-  virtual void finalize(const indexed_set_for_states_type& state_map, bool timed) = 0;
+    m_transition_buffers.add(
+      thread_index,
+      [&](transition_buffer& buffer)
+      {
+        buffer.sources.push_back(from);
+        buffer.actions.push_back(a);
+        buffer.targets.push_back(targets);
+        buffer.probabilities.push_back(data::data_expression_list(probabilities.begin(), probabilities.end()));
+      },
+      [this](const transition_buffer& buffer) { write_transitions(buffer); });
+  }
+
+  /// \brief Adds the actions and states to the LTS, after writing the transitions that are still buffered.
+  /// \pre No thread adds transitions anymore.
+  void finalize(const indexed_set_for_states_type& state_map, bool timed)
+  {
+    m_transition_buffers.flush_all([this](const transition_buffer& buffer) { write_transitions(buffer); });
+    finalize_lts(state_map, timed);
+  }
 
   // Save the LTS to a file
   virtual void save(const std::string& filename) = 0;
 
   virtual ~stochastic_lts_builder() = default;
+
+protected:
+  /// \brief Writes a transition to the LTS. This function is never called concurrently.
+  virtual void write_transition(std::size_t from,
+    const lps::multi_action& a,
+    const std::list<std::size_t>& targets,
+    const std::vector<data::data_expression>& probabilities)
+    = 0;
+
+  /// \brief Adds the actions and states to the LTS. All transitions have been written.
+  virtual void finalize_lts(const indexed_set_for_states_type& state_map, bool timed) = 0;
+
+private:
+  /// \brief The transitions that one thread has added, but that have not been written yet. The probabilities of a
+  ///        transition are stored as a single term, so that the atermpp::vector protects them.
+  struct transition_buffer
+  {
+    std::vector<std::size_t> sources;
+    atermpp::vector<lps::multi_action> actions;
+    std::vector<std::list<std::size_t>> targets;
+    atermpp::vector<data::data_expression_list> probabilities;
+
+    std::size_t size() const
+    {
+      return sources.size();
+    }
+
+    void clear()
+    {
+      sources.clear();
+      actions.clear();
+      targets.clear();
+      probabilities.clear();
+    }
+  };
+
+  detail::transition_buffers<transition_buffer> m_transition_buffers;
+
+  void write_transitions(const transition_buffer& buffer)
+  {
+    for (std::size_t i = 0; i < buffer.sources.size(); ++i)
+    {
+      const data::data_expression_list& probabilities = buffer.probabilities[i];
+      write_transition(buffer.sources[i],
+        buffer.actions[i],
+        buffer.targets[i],
+        std::vector<data::data_expression>(probabilities.begin(), probabilities.end()));
+    }
+  }
 };
 
+// Discards all transitions. It does not buffer them, so it can be used by several threads at the same time.
 class stochastic_lts_none_builder: public stochastic_lts_builder
 {
   public:
     void set_initial_state(const std::list<std::size_t>& /* to */, const std::vector<data::data_expression>& /* probabilities */) override
     {}
 
-    void add_transition(std::size_t /* from */, const lps::multi_action& /* a */, const std::list<std::size_t>& /* targets */, const std::vector<data::data_expression>& /* probabilities */, const std::size_t /* number_of_threads */) override
-    {}
-
-    void finalize(const indexed_set_for_states_type& /* state_map */, bool /* timed */) override
-    {}
-
     void save(const std::string& /* filename */) override
+    {}
+
+  protected:
+    void write_transition(std::size_t /* from */,
+      const lps::multi_action& /* a */,
+      const std::list<std::size_t>& /* targets */,
+      const std::vector<data::data_expression>& /* probabilities */) override
+    {}
+
+    void finalize_lts(const indexed_set_for_states_type& /* state_map */, bool /* timed */) override
     {}
 };
 
@@ -122,10 +206,11 @@ class stochastic_lts_aut_builder: public stochastic_lts_builder
     std::vector<stochastic_state> m_stochastic_states;
     std::vector<transition> m_transitions;
     std::size_t m_number_of_states = 0;
-    std::mutex m_exclusive_transition_access;
 
   public:
-    stochastic_lts_aut_builder() = default;
+    explicit stochastic_lts_aut_builder(std::size_t number_of_threads = 1)
+      : stochastic_lts_builder(number_of_threads)
+    {}
 
     // Set the initial (stochastic) state of the LTS
     void set_initial_state(const std::list<std::size_t>& targets, const std::vector<data::data_expression>& probabilities) override
@@ -133,14 +218,13 @@ class stochastic_lts_aut_builder: public stochastic_lts_builder
       m_stochastic_states.emplace_back(targets, probabilities);
     }
 
+  protected:
     // Add a transition to the LTS
-    void add_transition(std::size_t from, const lps::multi_action& a, const std::list<std::size_t>& targets, const std::vector<data::data_expression>& probabilities, const std::size_t number_of_threads) override
+    void write_transition(std::size_t from,
+      const lps::multi_action& a,
+      const std::list<std::size_t>& targets,
+      const std::vector<data::data_expression>& probabilities) override
     {
-      std::unique_lock<std::mutex> guard(m_exclusive_transition_access, std::defer_lock);
-      if (mcrl2::utilities::detail::GlobalThreadSafe && number_of_threads > 1)
-      {
-        guard.lock();
-      }
       std::size_t to = m_stochastic_states.size();
       std::size_t label = add_action(a);
       m_stochastic_states.emplace_back(targets, probabilities);
@@ -148,10 +232,12 @@ class stochastic_lts_aut_builder: public stochastic_lts_builder
     }
 
     // Add actions and states to the LTS
-    void finalize(const indexed_set_for_states_type& state_map, bool /* timed */) override
+    void finalize_lts(const indexed_set_for_states_type& state_map, bool /* timed */) override
     {
       m_number_of_states = state_map.size();
     }
+
+  public:
 
     void save(std::ostream& out) const
     {
@@ -199,16 +285,17 @@ class stochastic_lts_lts_builder: public stochastic_lts_builder
     probabilistic_lts_lts_t m_lts;
     bool m_discard_state_labels = false;
     probabilistic_state<std::size_t, lps::probabilistic_data_expression> m_initial_state;
-    std::mutex m_exclusive_transition_access;
 
   public:
     stochastic_lts_lts_builder(
       const data::data_specification& dataspec,
       const process::action_label_list& action_labels,
       const data::variable_list& process_parameters,
-      bool discard_state_labels = false
+      bool discard_state_labels = false,
+      std::size_t number_of_threads = 1
     )
-      : m_discard_state_labels(discard_state_labels)
+      : stochastic_lts_builder(number_of_threads),
+        m_discard_state_labels(discard_state_labels)
     {
       m_lts.set_data(dataspec);
       m_lts.set_process_parameters(process_parameters);
@@ -242,14 +329,13 @@ class stochastic_lts_lts_builder: public stochastic_lts_builder
       m_initial_state = make_probabilistic_state(targets, probabilities);
     }
 
+  protected:
     // Add a transition to the LTS
-    void add_transition(std::size_t from, const lps::multi_action& a, const std::list<std::size_t>& targets, const std::vector<data::data_expression>& probabilities, const std::size_t number_of_threads) override
+    void write_transition(std::size_t from,
+      const lps::multi_action& a,
+      const std::list<std::size_t>& targets,
+      const std::vector<data::data_expression>& probabilities) override
     {
-      std::unique_lock<std::mutex> guard(m_exclusive_transition_access, std::defer_lock);
-      if (mcrl2::utilities::detail::GlobalThreadSafe && number_of_threads > 1)
-      {
-        guard.lock();
-      }
       auto s1 = make_probabilistic_state(targets, probabilities);
       std::size_t label = add_action(a);
       std::size_t to = m_lts.add_probabilistic_state(s1);
@@ -257,7 +343,7 @@ class stochastic_lts_lts_builder: public stochastic_lts_builder
     }
 
     // Add actions and states to the LTS
-    void finalize(const indexed_set_for_states_type& state_map, bool timed) override
+    void finalize_lts(const indexed_set_for_states_type& state_map, bool timed) override
     {
       // add actions
       m_lts.set_num_action_labels(m_actions.size());
@@ -289,6 +375,7 @@ class stochastic_lts_lts_builder: public stochastic_lts_builder
       m_lts.set_initial_probabilistic_state(m_initial_state); // This can't be done at the start :-(
     }
 
+  public:
     // Save the LTS to a file
     void save(const std::string& filename) override
     {
@@ -300,8 +387,11 @@ class stochastic_lts_fsm_builder: public stochastic_lts_lts_builder
 {
   public:
     using super = stochastic_lts_lts_builder;
-    stochastic_lts_fsm_builder(const data::data_specification& dataspec, const process::action_label_list& action_labels, const data::variable_list& process_parameters)
-      : super(dataspec, action_labels, process_parameters)
+    stochastic_lts_fsm_builder(const data::data_specification& dataspec,
+      const process::action_label_list& action_labels,
+      const data::variable_list& process_parameters,
+      std::size_t number_of_threads = 1)
+      : super(dataspec, action_labels, process_parameters, false, number_of_threads)
     { }
 
     void save(const std::string& filename) override
@@ -317,9 +407,18 @@ std::unique_ptr<stochastic_lts_builder> create_stochastic_lts_builder(const lps:
 {
   switch (output_format)
   {
-    case lts_type::lts_aut: return std::make_unique<stochastic_lts_aut_builder>();
-    case lts_type::lts_lts: return std::make_unique<stochastic_lts_lts_builder>(lpsspec.data(), lpsspec.action_labels(), lpsspec.process().process_parameters(), options.discard_lts_state_labels);
-    case lts_type::lts_fsm: return std::make_unique<stochastic_lts_fsm_builder>(lpsspec.data(), lpsspec.action_labels(), lpsspec.process().process_parameters());
+    case lts_type::lts_aut: return std::make_unique<stochastic_lts_aut_builder>(options.number_of_threads);
+    case lts_type::lts_lts:
+      return std::make_unique<stochastic_lts_lts_builder>(lpsspec.data(),
+        lpsspec.action_labels(),
+        lpsspec.process().process_parameters(),
+        options.discard_lts_state_labels,
+        options.number_of_threads);
+    case lts_type::lts_fsm:
+      return std::make_unique<stochastic_lts_fsm_builder>(lpsspec.data(),
+        lpsspec.action_labels(),
+        lpsspec.process().process_parameters(),
+        options.number_of_threads);
     default: return std::make_unique<stochastic_lts_none_builder>();
   }
 }

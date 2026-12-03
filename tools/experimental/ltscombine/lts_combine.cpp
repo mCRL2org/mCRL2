@@ -419,8 +419,9 @@ private:
     for (const buffered_transition_t& transition: transitions)
     {
       shared.progress_monitor.examine_transition();
-      // The builder lock is already held, so the builder does not have to lock itself.
-      shared.lts_builder.add_transition(transition.from, *transition.label, transition.to, 1);
+      // The builder is constructed for a single thread, so it writes the transition directly instead of buffering it.
+      // Concurrent calls are prevented by lts_builder_mutex.
+      shared.lts_builder.add_transition(transition.from, *transition.label, transition.to);
     }
     transitions.clear();
   }
