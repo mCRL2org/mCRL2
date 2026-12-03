@@ -1,4 +1,4 @@
-// Author(s): Jeroen van der Wulp, Wieger Wesselink
+// Author(s): Jeroen Keiren, Jeroen van der Wulp, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -1737,6 +1737,30 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
       derived().print(" + ");
       derived().apply(sort_machine_word::arg3(x));
       derived().print(") div ");
+      derived().print(max_machine_number_string());
+      derived().print(" )");
+    }
+    else if (sort_machine_word::is_times_bij_word_application(x))
+    {
+      derived().print("(((");
+      derived().apply(sort_machine_word::arg1(x));
+      derived().print(" + 1) * ");
+      derived().apply(sort_machine_word::arg2(x));
+      derived().print(" + ");
+      derived().apply(sort_machine_word::arg3(x));
+      derived().print(" - 1) mod ");
+      derived().print(max_machine_number_string());
+      derived().print(" )");
+    }
+    else if (sort_machine_word::is_times_bij_overflow_word_application(x))
+    {
+      derived().print("(((");
+      derived().apply(sort_machine_word::arg1(x));
+      derived().print(" + 1) * ");
+      derived().apply(sort_machine_word::arg2(x));
+      derived().print(" + ");
+      derived().apply(sort_machine_word::arg3(x));
+      derived().print(" - 1) div ");
       derived().print(max_machine_number_string());
       derived().print(" )");
     }
