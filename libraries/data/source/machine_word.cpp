@@ -1,4 +1,4 @@
-// Author(s): Jan Friso Groote
+// Author(s): Jan Friso Groote, Jeroen Keiren
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -32,6 +32,23 @@ std::size_t times_with_carry_overflow_word(const std::size_t n1, const std::size
   boost::multiprecision::uint128_t m2=n2;
   boost::multiprecision::uint128_t m3=n3;
   return static_cast<std::size_t>((m1*m2+m3) >> std::numeric_limits<std::size_t>::digits);
+}
+
+// (w+1)*v + c - 1, truncated at 0. It is at most 2^128 - 2, so it fits in 128 bits.
+static boost::multiprecision::uint128_t times_bij_value(const std::size_t w, const std::size_t v, const std::size_t c)
+{
+  const boost::multiprecision::uint128_t x = (boost::multiprecision::uint128_t(w) + 1) * v + c;
+  return x == 0 ? x : x - 1;
+}
+
+std::size_t times_bij_word(const std::size_t w, const std::size_t v, const std::size_t c)
+{
+  return static_cast<std::size_t>(times_bij_value(w, v, c) & std::numeric_limits<std::size_t>::max());
+}
+
+std::size_t times_bij_overflow_word(const std::size_t w, const std::size_t v, const std::size_t c)
+{
+  return static_cast<std::size_t>(times_bij_value(w, v, c) >> std::numeric_limits<std::size_t>::digits);
 }
 
 std::size_t div_doubleword(const std::size_t n1, const std::size_t n2, const std::size_t n3)

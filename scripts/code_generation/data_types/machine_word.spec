@@ -35,6 +35,11 @@ map  @one_word <"one_word">: @word                                              
      @times_with_carry_word <"times_with_carry_word">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                                       internal defined_by_code; 
      @times_overflow_word <"times_overflow_word">: @word <"left"> # @word <"right"> -> @word                                                           internal defined_by_code; 
      @times_with_carry_overflow_word <"times_with_carry_overflow_word">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                     internal defined_by_code; 
+%% One step of multiplication of Pos in bijective base 2^n. With N = 2^n:
+%% @times_bij_word(w,v,c) = ((w+1)*v+c-1) mod N, @times_bij_overflow_word(w,v,c) = ((w+1)*v+c-1) div N.
+%% They are only called with v >= 1, where (w+1)*v+c-1 lies in [0, N*N-2].
+     @times_bij_word <"times_bij_word">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                                                     internal defined_by_code;
+     @times_bij_overflow_word <"times_bij_overflow_word">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                                   internal defined_by_code;
      @minus_word <"minus_word">: @word <"left"> # @word <"right"> -> @word                                                                             internal defined_by_code; 
      @monus_word <"monus_word">: @word <"left"> # @word <"right"> -> @word                                                                             internal defined_by_code; 
      @div_word <"div_word">: @word <"left"> # @word <"right"> -> @word                                                                                 internal defined_by_code; 

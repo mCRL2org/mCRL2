@@ -828,4 +828,101 @@ BOOST_AUTO_TEST_CASE(normal_forms_are_numerals, *boost::unit_test::disabled())
   }
 }
 
+namespace
+{
+
+/// \brief w, v, c and the expected low and high word of (w+1)*v + c - 1.
+struct times_bij_vector
+{
+  std::size_t w;
+  std::size_t v;
+  std::size_t c;
+  std::size_t low;
+  std::size_t high;
+};
+
+const std::size_t max_word = std::numeric_limits<std::size_t>::max();
+
+const std::vector<times_bij_vector> times_bij_vectors{
+  {0, 1, 0, 0, 0},
+  {max_word, 1, 0, max_word, 0},
+  {max_word, max_word, 0, max_word, max_word - 1},
+  {max_word, max_word, max_word, max_word - 1, max_word},
+  {0, 0, 0, 0, 0}, // (w+1)*v + c - 1 is truncated at 0; the specifications never use v = 0.
+};
+
+/// \brief The low and high word of (w+1)*v + c - 1, truncated at 0, computed with cpp_int.
+times_bij_vector expected_times_bij(const std::size_t w, const std::size_t v, const std::size_t c)
+{
+  big_integer x = (big_integer(w) + 1) * v + c;
+  if (x > 0)
+  {
+    x -= 1;
+  }
+  return {w, v, c, static_cast<std::size_t>(x % word_base()), static_cast<std::size_t>(x / word_base())};
+}
+
+std::vector<times_bij_vector> random_times_bij_vectors()
+{
+  std::mt19937_64 generator(20261204);
+  std::vector<times_bij_vector> result = times_bij_vectors;
+  for (std::size_t i = 0; i < 1000; ++i)
+  {
+    const std::size_t w = generator();
+    const std::size_t v = generator();
+    const std::size_t c = generator();
+    result.push_back(expected_times_bij(w, v, c));
+    result.push_back(expected_times_bij(w, 1 + (v % 4), c % 3)); // small factors and carries
+  }
+  return result;
+}
+
+} // namespace
+
+/// The code functions @times_bij_word and @times_bij_overflow_word.
+BOOST_AUTO_TEST_CASE(times_bij_code_functions)
+{
+  for (const times_bij_vector& t: times_bij_vectors)
+  {
+    const times_bij_vector e = expected_times_bij(t.w, t.v, t.c);
+    BOOST_CHECK_MESSAGE(e.low == t.low && e.high == t.high, "test vector " << t.w << " " << t.v << " " << t.c);
+  }
+
+  const std::vector<times_bij_vector> vectors = random_times_bij_vectors();
+  for (const times_bij_vector& t: vectors)
+  {
+    const std::size_t low = sort_machine_word::detail::times_bij_word(t.w, t.v, t.c);
+    const std::size_t high = sort_machine_word::detail::times_bij_overflow_word(t.w, t.v, t.c);
+    BOOST_CHECK_MESSAGE(low == t.low && high == t.high,
+      "times_bij(" << t.w << ", " << t.v << ", " << t.c << ") = (" << low << ", " << high << "), expected (" << t.low
+                   << ", " << t.high << ")");
+    if (t.v >= 1)
+    {
+      BOOST_CHECK((big_integer(t.w) + 1) * t.v + t.c == big_integer(high) * word_base() + low + 1);
+    }
+  }
+
+  // The same functions through the rewriter, which calls their C++ implementation (jitty) or the
+  // compiled code (jittyc). The application is compared with == instead of rewritten on its own:
+  // jittyc fails an assertion when the term to rewrite is an application of a code function, also
+  // for existing ones such as @add_word (in the rules they only occur inside other terms).
+  for (const rewrite_strategy strategy: data::detail::get_test_rewrite_strategies(false))
+  {
+    data::rewriter R(specification(), strategy);
+    for (std::size_t i = 0; i < 40 && i < vectors.size(); ++i)
+    {
+      const times_bij_vector& t = vectors[i];
+      const machine_number w(t.w);
+      const machine_number v(t.v);
+      const machine_number c(t.c);
+      BOOST_CHECK_MESSAGE(R(equal_to(sort_machine_word::times_bij_word(w, v, c), machine_number(t.low)))
+                            == sort_bool::true_(),
+        "@times_bij_word(" << t.w << ", " << t.v << ", " << t.c << ") with " << strategy);
+      BOOST_CHECK_MESSAGE(R(equal_to(sort_machine_word::times_bij_overflow_word(w, v, c), machine_number(t.high)))
+                            == sort_bool::true_(),
+        "@times_bij_overflow_word(" << t.w << ", " << t.v << ", " << t.c << ") with " << strategy);
+    }
+  }
+}
+
 #endif // MCRL2_ENABLE_MACHINENUMBERS
