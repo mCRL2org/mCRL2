@@ -34,7 +34,7 @@ struct per_summand_information
 {
   per_component_information left;
   per_component_information right;
-  std::set<data::variable> synchronised;
+  variable_set synchronised;
   std::size_t index = 0UL;
 };
 
@@ -186,7 +186,7 @@ std::vector<per_summand_information> static_analysis(
       result.synchronised.insert(left_update_dependencies.begin(), left_update_dependencies.end());
       result.synchronised.insert(left_action_dependencies.begin(), left_action_dependencies.end());
 
-      std::set<data::variable> right_synchronised;
+      variable_set right_synchronised;
       right_synchronised.insert(right_update_dependencies.begin(), right_update_dependencies.end());
       right_synchronised.insert(right_action_dependencies.begin(), right_action_dependencies.end());
 
@@ -205,7 +205,7 @@ std::vector<per_summand_information> static_analysis(
       if (enable_split_condition)
       {
         // Merge the dependencies for the splitting procedure.
-        std::set<data::variable> synchronised = result.synchronised;
+        variable_set synchronised = result.synchronised;
         synchronised.insert(right_synchronised.begin(), right_synchronised.end());
         std::tie(result.left.condition, result.right.condition) = split_condition(summand.condition(), left_parameters, right_parameters, summand.summation_variables(), synchronised);
       }
@@ -446,7 +446,7 @@ void merge_summands(const lps::stochastic_action_summand_vector& summands,
 lps::stochastic_action_summand create_summand(
   const lps::stochastic_action_summand& summand,
   const per_component_information& info,
-  const std::set<data::variable>& synchronised,
+  const variable_set& synchronised,
   const process::action_label& sync,
   const data::variable_list& parameters, 
   const data::variable_list& other_parameters,
@@ -520,7 +520,7 @@ lps::stochastic_action_summand create_summand(
   {
     // There are extra free variables introduced by the invariant, for which we introduce existential quantifiers.
     std::set<data::variable> invariant_dependencies = data::find_free_variables(invariant);
-    std::set<data::variable> existential;
+    variable_set existential;
 
     for (const data::variable& variable : invariant_dependencies)
     {
@@ -538,7 +538,7 @@ lps::stochastic_action_summand create_summand(
     // Only add if new variables would be introduced.
     if (!existential.empty())
     {
-      condition = data::exists(existential, condition);
+      condition = data::exists(data::variable_list(existential.begin(), existential.end()), condition);
     }
   }
 
