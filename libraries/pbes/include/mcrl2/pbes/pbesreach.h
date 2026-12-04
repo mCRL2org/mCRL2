@@ -711,6 +711,13 @@ class pbesreach_algorithm
       return m_data_index;
     }
 
+    /// eturns The variable order, i.e. level i of the LDDs stores position variable_order()[i] of the state
+    ///          vector [propvar, param_0, ..., param_{n-2}].
+    const std::vector<std::size_t>& variable_order() const
+    {
+      return m_variable_order;
+    }
+
     const std::vector<boost::dynamic_bitset<>>& read_write_patterns() const
     {
       return m_summand_patterns;
