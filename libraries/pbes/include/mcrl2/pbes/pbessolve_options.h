@@ -56,6 +56,26 @@ std::ostream& operator<<(std::ostream& os, const partial_solve_strategy& strateg
   return os;
 }
 
+/// \brief Maps the short --solve-strategy numbering (0-4) to a partial solve strategy.
+inline partial_solve_strategy partial_solve_strategy_from_short(int strategy)
+{
+  switch (strategy)
+  {
+  case 0:
+    return partial_solve_strategy::propagate_solved_equations_using_substitution;
+  case 1:
+    return partial_solve_strategy::propagate_solved_equations_using_attractor;
+  case 2:
+    return partial_solve_strategy::detect_winning_loops_using_fatal_attractor;
+  case 3:
+    return partial_solve_strategy::solve_subgames_using_fatal_attractor_original;
+  case 4:
+    return partial_solve_strategy::solve_subgames_using_solver;
+  default:
+    throw mcrl2::runtime_error("Invalid solve strategy " + std::to_string(strategy));
+  }
+}
+
 struct pbessolve_options
 {
   data::rewrite_strategy rewrite_strategy = data::rewrite_strategy::jitty;

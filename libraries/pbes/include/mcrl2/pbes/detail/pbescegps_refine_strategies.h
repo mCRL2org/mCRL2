@@ -24,6 +24,7 @@
 #include "mcrl2/data/variable.h"
 #include "mcrl2/pbes/detail/guard_traverser.h"
 #include "mcrl2/pbes/detail/pbescegps_utilities.h"
+#include "mcrl2/pbes/detail/refinement_graph.h"
 #include "mcrl2/pbes/pbes.h"
 #include "mcrl2/pbes/pbes_equation.h"
 #include "mcrl2/pbes/pbes_expression.h"
@@ -35,6 +36,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <ostream>
+#include <sstream>
 
 namespace mcrl2::pbes_system
 {
@@ -48,14 +51,17 @@ struct pbescegps_refine_strategies
 {
   using decoration_type = structure_graph::decoration_type;
   using index_type = structure_graph::index_type;
-  using vertex = structure_graph::vertex;
+  using vertex = detail::refinement_vertex;
 
 private:
   const pbes* m_p = nullptr;
+  const pbes* m_under_pbes = nullptr;
+  const pbes* m_over_pbes = nullptr;
   abstract_param_state* m_state = nullptr;
   const pbescegps_options* m_options = nullptr;
   const data::rewriter* m_datar = nullptr;
   const ruling_relation_type* m_ruling_relation = nullptr;
+  std::optional<core::identifier_string> m_first_mismatch_equation;
 
   // Maps equation names to the vector of remaining parameters in each approximation
   // This is in the order they appear in the approximated equation
@@ -65,59 +71,45 @@ private:
   // Maps equation names to the original parameters for reference
   std::map<core::identifier_string, std::vector<data::variable>> m_original_params;
 
+  // Parameter orders used by the symbolic graphs, which unify the parameters
+  // of all equations into one argument list.
+  std::vector<data::variable> m_under_unified_params;
+  std::vector<data::variable> m_over_unified_params;
+
   std::map<core::identifier_string, std::map<data::variable, std::size_t>> m_var_count_cache;
 
-  // Multi-level index key for formula indexing. Currently keyed by equation name only,
-  // but extensible for additional filtering criteria (e.g., first argument, arity).
-  struct formula_key
-  {
-    core::identifier_string eq_name;
-
-    bool operator<(const formula_key& other) const
-    {
-      return eq_name < other.eq_name;
-    }
-
-    bool operator==(const formula_key& other) const
-    {
-      return eq_name == other.eq_name;
-    }
-  };
-
-  // The key is the common-parameter version of a PVI pretty-printed.
-  struct common_parameter_key_type
-  {
-    std::string value;
-
-    bool operator<(const common_parameter_key_type& other) const
-    {
-      return value < other.value;
-    }
-  };
-
-  struct indexed_vertices
-  {
-    std::vector<std::pair<common_parameter_key_type, index_type>> sorted_by_formula;
-  };
-
-  // Index structure: maps (eq_name) → sorted vector of (common-parameter key, vertex index) pairs.
-  // The pairs are sorted by their key to enable binary search.
-  std::map<formula_key, indexed_vertices> m_under_index;
-  std::map<formula_key, indexed_vertices> m_over_index;
-
-  // For each equation, records the positions of parameters retained in both
-  // approximations. Pairs are ordered by their original parameter position.
+  // For each equation, records the unified graph positions of parameters
+  // retained in both approximations. Pairs are (under position, over position).
   std::map<core::identifier_string, std::vector<std::pair<std::size_t, std::size_t>>> m_common_parameter_indices;
+  // Corresponding positions when the graph keeps equation-local parameter lists.
+  std::map<core::identifier_string, std::vector<std::pair<std::size_t, std::size_t>>> m_local_common_parameter_indices;
 
   void reset()
   {
     m_under_params.clear();
     m_over_params.clear();
     m_original_params.clear();
+    m_under_unified_params.clear();
+    m_over_unified_params.clear();
     m_var_count_cache.clear();
     m_common_parameter_indices.clear();
-    m_under_index.clear();
-    m_over_index.clear();
+    m_local_common_parameter_indices.clear();
+    m_first_mismatch_equation.reset();
+  }
+
+  void record_first_mismatch_equation(const pbes_expression& formula)
+  {
+    const auto& pvi = atermpp::down_cast<propositional_variable_instantiation>(formula);
+    record_first_mismatch_equation(pvi.name());
+  }
+
+  void record_first_mismatch_equation(const core::identifier_string& equation_name)
+  {
+    if (!m_first_mismatch_equation)
+    {
+      m_first_mismatch_equation = equation_name;
+      mCRL2log(log::log_level_t::debug) << "First refinement mismatch in equation: " << *m_first_mismatch_equation << std::endl;
+    }
   }
 
   void initialize_parameters(const pbes& p, const pbes& under_pbes, const pbes& over_pbes)
@@ -140,280 +132,131 @@ private:
 
   void build_common_parameter_indices()
   {
+    m_under_unified_params = build_unified_parameter_order(m_under_params);
+    m_over_unified_params = build_unified_parameter_order(m_over_params);
+
     for (const auto& [name, original_params]: m_original_params)
     {
       const auto& under_params = m_under_params.at(name);
       const auto& over_params = m_over_params.at(name);
       auto& indices = m_common_parameter_indices[name];
+      m_local_common_parameter_indices.try_emplace(name);
       for (const data::variable& param: original_params)
       {
         const auto under_it = std::find(under_params.begin(), under_params.end(), param);
         const auto over_it = std::find(over_params.begin(), over_params.end(), param);
         if (under_it != under_params.end() && over_it != over_params.end())
         {
-          indices.emplace_back(static_cast<std::size_t>(std::distance(under_params.begin(), under_it)),
-            static_cast<std::size_t>(std::distance(over_params.begin(), over_it)));
+          const auto local_under_index = static_cast<std::size_t>(std::distance(under_params.begin(), under_it));
+          const auto local_over_index = static_cast<std::size_t>(std::distance(over_params.begin(), over_it));
+          m_local_common_parameter_indices[name].emplace_back(local_under_index, local_over_index);
+
+          const auto under_graph_it = std::find(m_under_unified_params.begin(), m_under_unified_params.end(), param);
+          const auto over_graph_it = std::find(m_over_unified_params.begin(), m_over_unified_params.end(), param);
+          if (under_graph_it != m_under_unified_params.end() && over_graph_it != m_over_unified_params.end())
+          {
+            indices.emplace_back(static_cast<std::size_t>(std::distance(m_under_unified_params.begin(), under_graph_it)),
+              static_cast<std::size_t>(std::distance(m_over_unified_params.begin(), over_graph_it)));
+          }
         }
       }
     }
   }
 
-  common_parameter_key_type common_parameter_key(const propositional_variable_instantiation& pvi, bool is_under) const
+  static std::vector<data::variable> build_unified_parameter_order(
+    const std::map<core::identifier_string, std::vector<data::variable>>& parameters)
   {
-    const auto indices_it = m_common_parameter_indices.find(pvi.name());
-    if (indices_it == m_common_parameter_indices.end())
+    std::vector<data::variable> result;
+    for (const auto& [name, equation_parameters]: parameters)
     {
-      throw mcrl2::runtime_error("Could not find common parameter indices for equation " + pp(pvi));
-    }
-
-    const std::vector<data::data_expression> args = as_vector(pvi.parameters());
-    std::vector<data::data_expression> common_parameters;
-    common_parameters.reserve(indices_it->second.size());
-    for (const auto& [under_index, over_index]: indices_it->second)
-    {
-      const std::size_t index = is_under ? under_index : over_index;
-      common_parameters.push_back(args[index]);
-    }
-    return {pp(propositional_variable_instantiation(pvi.name(),
-      data::data_expression_list(common_parameters.begin(), common_parameters.end())))};
-  }
-
-  // True if the equation occurs in the PBES. SRF transformations may introduce
-  // auxiliary equations, which are ignored during matching.
-  bool is_known_equation(const core::identifier_string& name) const
-  {
-    return m_common_parameter_indices.find(name) != m_common_parameter_indices.end();
-  }
-
-  // Helper to build the sorted index for a graph.
-  void build_formula_index(const structure_graph& g, std::map<formula_key, indexed_vertices>& index, bool is_under)
-  {
-    for (index_type idx = 0; idx < g.extent(); ++idx)
-    {
-      const pbes_expression& formula = g.find_vertex(idx).formula();
-      // Vertices can have a formula that is not a propositional variable
-      // instantiation (e.g. X2 || X3).
-      if (!is_propositional_variable_instantiation(formula))
+      (void)name;
+      for (const data::variable& param: equation_parameters)
       {
-        continue;
-      }
-      const auto& pvi = atermpp::down_cast<propositional_variable_instantiation>(formula);
-      if (!is_known_equation(pvi.name()))
-      {
-        mCRL2log(log::log_level_t::debug) << "Ignoring structure graph vertex for auxiliary equation " << pvi.name() << std::endl;
-        continue;
-      }
-      formula_key equation_key{pvi.name()};
-
-      index[equation_key].sorted_by_formula.emplace_back(common_parameter_key(pvi, is_under), idx);
-    }
-
-    // Sort each bucket by common-parameter key for binary search.
-    for (auto& [key, vertices]: index)
-    {
-      std::sort(vertices.sorted_by_formula.begin(),
-        vertices.sorted_by_formula.end(),
-        [](const auto& a, const auto& b) { return a.first < b.first; });
-    }
-  }
-
-  void build_formula_indices(const structure_graph& under_graph, const structure_graph& over_graph)
-  {
-    build_formula_index(under_graph, m_under_index, true);
-    build_formula_index(over_graph, m_over_index, false);
-  }
-
-  // Maps each parameter in a PVI to its original parameter name and compares
-  // by finding common parameters in both under and over approximations.
-  bool pvis_match_by_common_parameters(const propositional_variable_instantiation& a,
-    const propositional_variable_instantiation& b,
-    bool find_in_over) const
-  {
-    mCRL2log(log::log_level_t::trace) << "pvis_match_by_common_parameters comparing " << a << " with " << b << std::endl;
-
-    if (a.name() != b.name())
-    {
-      mCRL2log(log::log_level_t::trace) << "  Different names => NO MATCH" << std::endl;
-      return false;
-    }
-
-    auto orig_eq_opt = detail::find_equation_by_name(*m_p, a.name());
-    if (!orig_eq_opt)
-    {
-      throw mcrl2::runtime_error("Could not find original equation for " + pp(a));
-    }
-    auto orig_it = m_original_params.find(a.name());
-    if (orig_it == m_original_params.end())
-    {
-      throw mcrl2::runtime_error("Could not find original params for equation " + pp(a));
-    }
-    const std::vector<data::variable>& orig_params = orig_it->second;
-
-    const std::vector<data::data_expression>& a_args = as_vector(a.parameters());
-    const std::vector<data::data_expression>& b_args = as_vector(b.parameters());
-
-    mCRL2log(log::log_level_t::trace) << "  Original params: ";
-    for (const auto& p: orig_params)
-      mCRL2log(log::log_level_t::trace) << p.name() << " ";
-    mCRL2log(log::log_level_t::trace) << std::endl;
-
-    auto it_under = m_under_params.find(a.name());
-    auto it_over = m_over_params.find(a.name());
-    if (it_under == m_under_params.end() || it_over == m_over_params.end())
-    {
-      throw mcrl2::runtime_error("Could not find remaining params for equation " + pp(a));
-    }
-
-    const auto& indices = m_common_parameter_indices.at(a.name());
-    for (const auto& [under_index, over_index]: indices)
-    {
-      const std::size_t a_index = find_in_over ? under_index : over_index;
-      const std::size_t b_index = find_in_over ? over_index : under_index;
-      if (a_args[a_index] != b_args[b_index])
-      {
-        return false;
-      }
-    }
-
-    mCRL2log(log::log_level_t::trace) << "  MATCH" << std::endl;
-    return true;
-  }
-
-  // Helper function to try matching PVI arguments against parameter sets
-  bool try_match(const std::vector<data::data_expression>& a_args,
-    const std::vector<data::data_expression>& b_args,
-    const std::vector<data::variable>& a_params,
-    const std::vector<data::variable>& b_params) const
-  {
-    // Build maps from parameter name to its value
-    std::map<std::string, data::data_expression> a_values;
-    std::map<std::string, data::data_expression> b_values;
-
-    // Map arguments to parameter names using the parameter ordering
-    if (a_args.size() != a_params.size())
-    {
-      throw std::runtime_error(
-        "Arg count mismatch: " + std::to_string(a_args.size()) + " vs " + std::to_string(a_params.size()));
-    }
-
-    if (b_args.size() != b_params.size())
-    {
-      throw std::runtime_error(
-        "Arg count mismatch: " + std::to_string(b_args.size()) + " vs " + std::to_string(b_params.size()));
-    }
-
-    for (std::size_t i = 0; i < a_params.size(); ++i)
-    {
-      a_values[a_params[i].name()] = a_args[i];
-      mCRL2log(log::log_level_t::trace) << "    a[" << a_params[i].name() << "]=" << pp(a_args[i]) << std::endl;
-    }
-
-    for (std::size_t i = 0; i < b_params.size(); ++i)
-    {
-      b_values[b_params[i].name()] = b_args[i];
-      mCRL2log(log::log_level_t::trace) << "    b[" << b_params[i].name() << "]=" << pp(b_args[i]) << std::endl;
-    }
-
-    // Find common parameters and check they have the same values
-    for (const auto& [param_name, a_val]: a_values)
-    {
-      auto it_b = b_values.find(param_name);
-      if (it_b != b_values.end())
-      {
-        const data::data_expression& b_val = it_b->second;
-        mCRL2log(log::log_level_t::trace) << "    Common param " << param_name << ": a=" << pp(a_val) << " vs b=" << pp(b_val);
-
-        if (a_val != b_val)
+        if (std::find(result.begin(), result.end(), param) == result.end())
         {
-          mCRL2log(log::log_level_t::trace) << " => NOT EQUAL" << std::endl;
-          return false;
+          result.push_back(param);
         }
-        mCRL2log(log::log_level_t::trace) << " => EQUAL" << std::endl;
       }
     }
-
-    return true;
+    return result;
   }
 
-  // Determines whether two vertex formulae should be considered equal for the
-  // purpose of matching vertices between the under- and over-approximation
-  // structure graphs. When parameters are removed from an equation via abstraction
-  // or parelm, matching is done by original parameter position (see
-  // pvis_match_by_original_position), comparing only at positions that are
-  // concrete in both PVIs.
-  bool formulae_match(const pbes_expression& a, const pbes_expression& b, bool find_in_over) const
+  // Binds the arguments of a PVI taken from one of the structure graphs to the
+  // parameters of its equation. Arguments are never compared by position: the
+  // graph lists them in the unified order (symbolic solving), which interleaves
+  // the parameters of all equations, or in the equation-local reduced order.
+  std::map<data::variable, data::data_expression> bind_graph_arguments(
+    const propositional_variable_instantiation& pvi, bool is_under) const
   {
-    return pvis_match_by_common_parameters(atermpp::down_cast<propositional_variable_instantiation>(a),
-      atermpp::down_cast<propositional_variable_instantiation>(b),
-      find_in_over);
+    const bool unified_graph_parameters = m_options->solve_symbolic || m_options->solve_symbolic_lazy;
+    const auto& params_by_equation = is_under ? m_under_params : m_over_params;
+    const auto equation_it = params_by_equation.find(pvi.name());
+    if (equation_it == params_by_equation.end())
+    {
+      // The equation is not part of this approximation (e.g. it was removed by simplification).
+      return {};
+    }
+    const std::vector<data::variable>& equation_params = equation_it->second;
+    const std::vector<data::variable>& graph_params
+      = unified_graph_parameters ? (is_under ? m_under_unified_params : m_over_unified_params) : equation_params;
+    const std::vector<data::data_expression> values = atermpp::as_vector(pvi.parameters());
+
+    std::map<data::variable, data::data_expression> result;
+    for (const data::variable& param: equation_params)
+    {
+      const auto it = std::find(graph_params.begin(), graph_params.end(), param);
+      if (it != graph_params.end())
+      {
+        const auto index = static_cast<std::size_t>(std::distance(graph_params.begin(), it));
+        assert(index < values.size());
+        result.emplace(param, values[index]);
+      }
+    }
+    return result;
   }
 
-  index_type find_vertex_index_by_formula(const structure_graph& g, const pbes_expression& formula, bool find_in_over)
+  index_type
+  find_vertex_index_by_formula(const detail::refinement_graph& g, const pbes_expression& formula, bool find_in_over)
   {
     const auto& pvi = atermpp::down_cast<propositional_variable_instantiation>(formula);
-    formula_key equation_key{pvi.name()};
-
-    // Select the appropriate index based on which graph we're searching
-    const std::map<formula_key, indexed_vertices>& index = find_in_over ? m_over_index : m_under_index;
-
-    auto key_it = index.find(equation_key);
-    if (key_it == index.end())
+    const bool unified_graph_parameters = m_options->solve_symbolic || m_options->solve_symbolic_lazy;
+    const auto& parameter_indices
+      = unified_graph_parameters ? m_common_parameter_indices : m_local_common_parameter_indices;
+    const auto indices_it = parameter_indices.find(pvi.name());
+    if (indices_it == parameter_indices.end())
     {
       return undefined_vertex();
     }
 
-    const indexed_vertices& candidates = key_it->second;
-    const common_parameter_key_type common_key = common_parameter_key(pvi, find_in_over);
-
-    // Binary search for vertices with identical common-parameter values.
-    auto range = std::equal_range(candidates.sorted_by_formula.begin(),
-      candidates.sorted_by_formula.end(),
-      std::make_pair(common_key, index_type(0)),
-      [](const auto& a, const auto& b) { return a.first < b.first; });
-
-    // Among candidates with matching common-parameter values, find the first
-    // one that passes the full semantic comparison.
-    for (auto it = range.first; it != range.second; ++it)
+    const std::vector<data::data_expression> args = atermpp::as_vector(pvi.parameters());
+    detail::fixed_parameters fixed_positions;
+    for (const auto& [under_index, over_index]: indices_it->second)
     {
-      if (formulae_match(formula, g.find_vertex(it->second).formula(), find_in_over))
+      if (find_in_over)
       {
-        return it->second;
-      }
-    }
-
-#ifndef NDEBUG
-    // If no common-parameter key match was found via binary search, fall back to sequential
-    // search through all candidates for this equation.
-    for (const auto& [candidate_key, idx]: candidates.sorted_by_formula)
-    {
-      if (formulae_match(formula, g.find_vertex(idx).formula(), find_in_over))
-      {
-        std::string err = "Our indexing did not find the right formula in this range:";
-        for (auto it = range.first; it != range.second; ++it)
+        // The formula comes from the under graph; the target is the over graph.
+        if (under_index >= args.size())
         {
-          err += "\n  " + pp(g.find_vertex(it->second).formula());
+          return undefined_vertex();
         }
-        throw mcrl2::runtime_error(err);
+        fixed_positions.emplace_back(over_index, args[under_index]);
+      }
+      else
+      {
+        // The formula comes from the over graph; the target is the under graph.
+        if (over_index >= args.size())
+        {
+          return undefined_vertex();
+        }
+        fixed_positions.emplace_back(under_index, args[over_index]);
       }
     }
-#endif
-
-    return undefined_vertex();
+    return g.find_matching_vertex(pvi.name(), fixed_positions);
   }
 
-  static bool has_edge(const structure_graph& g, index_type from, index_type to)
-  {
-    if (from >= g.extent() || to >= g.extent())
-    {
-      return false;
-    }
-    const std::vector<index_type>& successors = g.all_successors(from);
-    return std::find(successors.begin(), successors.end(), to) != successors.end();
-  }
-
-  bool select_variable(const structure_graph& g,
+  bool select_variable(const detail::refinement_graph& g,
     index_type current_idx,
-    const structure_graph& g_prime,
+    const detail::refinement_graph& g_prime,
     index_type matching_idx,
     const std::string& phase,
     bool g_is_under)
@@ -443,41 +286,45 @@ private:
     pbes_expression equation_formula = detail::find_equation_by_name(p, var_name)->get().formula();
 
     data::mutable_indexed_substitution sigma;
-    std::vector<data::variable> g_params(g_is_under ? m_under_params[var_name] : m_over_params[var_name]);
-    std::vector<data::variable> g_prime_params = matching_pvi.has_value()
-                                                   ? (!g_is_under ? m_under_params[var_name] : m_over_params[var_name])
-                                                   : std::vector<data::variable>();
-    std::vector<data::data_expression> pvi_values = atermpp::as_vector(pvi.parameters());
-    std::vector<data::data_expression> matching_pvi_values = matching_pvi.has_value()
-                                                               ? atermpp::as_vector(matching_pvi->parameters())
-                                                               : std::vector<data::data_expression>();
-    // Combine the under and over approximation parameters
-    std::size_t ig = 0, ig_prima = 0;
+    const std::map<data::variable, data::data_expression> g_values = bind_graph_arguments(pvi, g_is_under);
+    const std::map<data::variable, data::data_expression> g_prime_values
+      = matching_pvi.has_value() ? bind_graph_arguments(*matching_pvi, !g_is_under)
+                                 : std::map<data::variable, data::data_expression>();
+
+    // Combine bindings from the two approximations by the original parameter
+    // names, not by assuming their reduced lists have the original ordering.
     for (const data::variable& param: m_original_params[var_name])
     {
       if (!state.W[var_name].contains(param))
       {
-        if (ig < g_params.size() && g_params[ig] == param)
+        if (auto it = g_values.find(param); it != g_values.end())
         {
-          sigma[param] = pvi_values[ig];
-          mCRL2log(log::log_level_t::debug) << "sigma[" << param << "] = " << pvi_values[ig] << " (regular)" << std::endl;
-          ++ig;
+          sigma[param] = it->second;
+          mCRL2log(log::log_level_t::debug) << "sigma[" << param << "] = " << it->second << " (regular)" << std::endl;
         }
-        if (ig_prima < g_prime_params.size() && g_prime_params[ig_prima] == param)
+        else if (auto it = g_prime_values.find(param); it != g_prime_values.end())
         {
-          sigma[param] = matching_pvi_values[ig_prima];
-          mCRL2log(log::log_level_t::trace) << "sigma[" << param << "] = " << matching_pvi_values[ig_prima] << " (matching)"
-                               << std::endl;
-          ++ig_prima;
+          sigma[param] = it->second;
+          mCRL2log(log::log_level_t::trace) << "sigma[" << param << "] = " << it->second << " (matching)" << std::endl;
         }
       }
     }
-    assert(ig == g_params.size() && ig_prima == g_prime_params.size());
 
     simplify_data_rewriter<data::rewriter> pbes_rewriter(*m_datar);
     pbes_expression instantiated_formula = pbes_rewrite(equation_formula, pbes_rewriter, sigma);
     mCRL2log(log::log_level_t::debug) << "Phase " << phase << ": Instantiated " << current_vertex << std::endl
                          << "to " << instantiated_formula << std::endl;
+    if (mCRL2logEnabled(log::log_level_t::debug))
+    {
+      auto instantiated_under_pbes = detail::find_equation_by_name(*m_under_pbes, var_name)->get().formula();
+      auto instantiated_over_pbes = detail::find_equation_by_name(*m_over_pbes, var_name)->get().formula();
+      instantiated_under_pbes = pbes_rewrite(instantiated_under_pbes, pbes_rewriter, sigma);
+      instantiated_over_pbes = pbes_rewrite(instantiated_over_pbes, pbes_rewriter, sigma);
+      mCRL2log(log::log_level_t::debug) << "Under-approximation PBES with sigma:" << std::endl << pp(instantiated_under_pbes)
+                           << std::endl;
+      mCRL2log(log::log_level_t::debug) << "Over-approximation PBES with sigma:" << std::endl << pp(instantiated_over_pbes)
+                           << std::endl;
+    }
 
     std::set<data::variable> essential_vars = wit->second;
     pbes_expression guard_formula = instantiated_formula;
@@ -486,58 +333,58 @@ private:
         || (matching_vertex.has_value() && matching_vertex->strategy != undefined_vertex()))
     {
       auto all_pvis = find_propositional_variable_instantiations(instantiated_formula);
-      const propositional_variable_instantiation succ_pvi
-        = current_vertex.strategy != undefined_vertex()
-            ? atermpp::down_cast<propositional_variable_instantiation>(g.find_vertex(current_vertex.strategy).formula())
-            : atermpp::down_cast<propositional_variable_instantiation>(
-                g_prime.find_vertex(matching_vertex->strategy).formula());
+      const bool succ_in_g = current_vertex.strategy != undefined_vertex();
+      const pbes_expression succ_formula = succ_in_g ? g.find_vertex(current_vertex.strategy).formula()
+                                                     : g_prime.find_vertex(matching_vertex->strategy).formula();
+      std::optional<propositional_variable_instantiation> succ_pvi;
+      std::map<data::variable, data::data_expression> succ_values;
+      if (is_propositional_variable_instantiation(succ_formula))
+      {
+        succ_pvi = atermpp::down_cast<propositional_variable_instantiation>(succ_formula);
+        succ_values = bind_graph_arguments(*succ_pvi, succ_in_g ? g_is_under : !g_is_under);
+      }
 
       std::set<propositional_variable_instantiation> candidate_pvis;
       for (const auto& candidate: all_pvis)
       {
-        if (candidate.name() != succ_pvi.name())
+        if (!succ_pvi || candidate.name() != succ_pvi->name())
         {
+          mCRL2log(log::log_level_t::trace) << "Rejected PVI " << candidate << ": no PVI successor with the same name" << std::endl;
           continue;
         }
 
+        // The candidate's arguments follow the original parameter order of its equation,
+        // so they are matched to the successor through the parameters they instantiate.
+        const std::vector<data::variable>& candidate_params = m_original_params.at(candidate.name());
+        const std::vector<data::data_expression> candidate_values = atermpp::as_vector(candidate.parameters());
+        assert(candidate_params.size() == candidate_values.size());
         bool matches = true;
-        auto cand_it = candidate.parameters().begin();
-        auto succ_it = succ_pvi.parameters().begin();
-        auto cand_end = candidate.parameters().end();
-        auto succ_end = succ_pvi.parameters().end();
-
-        for (const pbes_equation& equation: p.equations())
+        for (std::size_t i = 0; i < candidate_params.size() && matches; ++i)
         {
-          if (equation.variable().name() == candidate.name())
+          const data::variable& var = candidate_params[i];
+          if (state.W[candidate.name()].contains(var))
           {
-            for (const auto& param: equation.variable().parameters())
+            // Abstracted parameters have no counterpart in the successor PVI.
+            continue;
+          }
+          const auto succ_it = succ_values.find(var);
+          if (succ_it == succ_values.end())
+          {
+            // The successor's approximation does not carry this parameter, so there is nothing to compare.
+            continue;
+          }
+          const data::data_expression& cand_value = candidate_values[i];
+          if (find_free_variables(cand_value).empty())
+          {
+            data::data_expression eq_expr = data::lazy::equal_to(cand_value, succ_it->second);
+            data::data_expression rewritten = (*m_datar)(eq_expr);
+            if (rewritten != data::sort_bool::true_())
             {
-              if (cand_it == cand_end || succ_it == succ_end)
-              {
-                break;
-              }
-              data::variable var = atermpp::down_cast<data::variable>(param);
-              if (state.W[candidate.name()].contains(var))
-              {
-                // Abstracted parameters have no counterpart in the successor
-                // PVI, so the successor iterator must not be advanced for them.
-                ++cand_it;
-                continue;
-              }
-              if (find_free_variables(*cand_it).empty())
-              {
-                data::data_expression eq_expr = data::lazy::equal_to(*cand_it, *succ_it);
-                data::data_expression rewritten = (*m_datar)(eq_expr);
-                if (rewritten != data::sort_bool::true_())
-                {
-                  matches = false;
-                  break;
-                }
-              }
-              ++cand_it;
-              ++succ_it;
+              mCRL2log(log::log_level_t::debug) << "Rejected PVI " << candidate << ": parameter " << var.name()
+                                   << " differs from successor " << *succ_pvi << ": " << cand_value << " = "
+                                   << succ_it->second << " rewrites to " << rewritten << ", not true" << std::endl;
+              matches = false;
             }
-            break;
           }
         }
 
@@ -638,8 +485,8 @@ private:
     return false;
   }
 
-  bool step_decorations(const structure_graph& primary,
-    const structure_graph& other,
+  bool step_decorations(const detail::refinement_graph& primary,
+    const detail::refinement_graph& other,
     const std::string& phase,
     bool primary_is_under)
   {
@@ -705,8 +552,8 @@ private:
     return false;
   }
 
-  bool step_edges(const structure_graph& primary,
-    const structure_graph& other,
+  bool step_edges(const detail::refinement_graph& primary,
+    const detail::refinement_graph& other,
     const std::string& phase,
     bool primary_is_under)
   {
@@ -722,6 +569,18 @@ private:
       assert(
         primary.initial_vertex() != undefined_vertex() && "Initial vertex of the primary structure graph is undefined");
       std::set<index_type> visited;
+      std::optional<core::identifier_string> previous_common_equation;
+      auto record_mismatch = [this, &previous_common_equation](const pbes_expression& formula)
+      {
+        if (previous_common_equation)
+        {
+          record_first_mismatch_equation(*previous_common_equation);
+        }
+        else
+        {
+          record_first_mismatch_equation(formula);
+        }
+      };
       while (!todo.empty())
       {
         const index_type current_idx = *todo.begin();
@@ -744,6 +603,7 @@ private:
             mCRL2log(log::log_level_t::trace) << "Some index found " << matching_idx << std::endl;
             if (matching_idx == undefined_vertex())
             {
+              record_mismatch(current_vertex.formula());
               break;
             }
 
@@ -769,8 +629,8 @@ private:
             {
               mCRL2log(log::log_level_t::trace) << " Index for other strat " << other_strategy_in_primary_idx << std::endl;
               if (other_strategy_in_primary_idx == undefined_vertex()
-                  || !has_edge(primary, current_idx, other_strategy_in_primary_idx))
-              {
+                  || !primary.has_edge(current_idx, other_strategy_in_primary_idx))
+              {             
                 mCRL2log(log::log_level_t::debug) << " found other edge for vertex " << current_vertex << std::endl;
                 if (select_variable(primary, current_idx, other, matching_idx, phase, primary_is_under))
                   return true;
@@ -803,14 +663,20 @@ private:
           {
             index_type matching_idx = find_vertex_index_by_formula(other, current_vertex.formula(), primary_is_under);
             mCRL2log(log::log_level_t::debug) << "Phase " << phase << " vertex " << current_vertex;
+            mCRL2log(log::log_level_t::debug) << " with strategy to " << strategy_vertex << std::endl;
+            if (matching_idx == undefined_vertex())
+            {
+              record_mismatch(current_vertex.formula());
+            }
             if (matching_idx != undefined_vertex())
             {
+              mCRL2log(log::log_level_t::debug) << " found matching vertex " << other.find_vertex(matching_idx);
               const index_type strategy_match_idx
                 = find_vertex_index_by_formula(other, strategy_vertex.formula(), primary_is_under);
               mCRL2log(log::log_level_t::debug) << " trying other edge if " << strategy_match_idx << " is in "
                                    << core::detail::print_list(other.find_vertex(matching_idx).successors);
 
-              if (strategy_match_idx == undefined_vertex() || !has_edge(other, matching_idx, strategy_match_idx))
+              if (strategy_match_idx == undefined_vertex() || !other.has_edge(matching_idx, strategy_match_idx))
               {
                 mCRL2log(log::log_level_t::debug) << " found other edge for vertex " << current_vertex << std::endl;
                 if (select_variable(primary, current_idx, other, matching_idx, phase, primary_is_under))
@@ -826,6 +692,8 @@ private:
             todo.insert(strategy_idx);
           }
         }
+        previous_common_equation
+          = atermpp::down_cast<propositional_variable_instantiation>(current_vertex.formula()).name();
       }
       return false;
     };
@@ -837,16 +705,22 @@ private:
   }
 
 public:
+  const std::optional<core::identifier_string>& first_mismatch_equation() const
+  {
+    return m_first_mismatch_equation;
+  }
+
   bool refine_using_strategies(const pbes& p,
     const pbes& under_pbes,
     const pbes& over_pbes,
     abstract_param_state& state,
     const pbescegps_options& options,
-    const structure_graph& under_graph,
-    const structure_graph& over_graph,
+    const detail::refinement_graph& under_graph,
+    const detail::refinement_graph& over_graph,
     const data::rewriter& data_rewriter,
     const ruling_relation_type& ruling_relation)
   {
+    reset();
     if (under_graph.is_empty() || over_graph.is_empty())
     {
       mCRL2log(log::log_level_t::warning) << "Counterexample or witness information missing, falling back to random selection."
@@ -855,19 +729,24 @@ public:
     }
 
     m_p = &p;
+    m_under_pbes = &under_pbes;
+    m_over_pbes = &over_pbes;
     m_state = &state;
     m_options = &options;
     m_datar = &data_rewriter;
     m_ruling_relation = &ruling_relation;
 
-    reset();
     initialize_parameters(p, under_pbes, over_pbes);
     build_common_parameter_indices();
-    build_formula_indices(under_graph, over_graph);
 
     mCRL2log(log::log_level_t::debug) << "Refining using strategies" << std::endl;
-    mCRL2log(log::log_level_t::trace) << "Under: " << under_graph << std::endl;
-    mCRL2log(log::log_level_t::trace) << "Over: " << over_graph << std::endl;
+    if (mCRL2logEnabled(log::log_level_t::debug))
+    {
+      std::ostringstream graph_dump;
+      graph_dump << "Under-approximation refinement graph:" << std::endl << under_graph << std::endl;
+      graph_dump << "Over-approximation refinement graph:" << std::endl << over_graph << std::endl;
+      mCRL2log(log::log_level_t::debug) << graph_dump.str();
+    }
 
     if (step_decorations(under_graph, over_graph, "dec-cex", true))
       return true;
