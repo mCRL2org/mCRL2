@@ -546,7 +546,7 @@ public:
 
     mCRL2log(log::log_level_t::trace) << pp(result) << std::endl;
 
-    return dataspec_prune_rewriter()(result);
+    return dataspec_prune_rewriter(true)(result);
   }
 
   // Helper: Calculate non-Control Flow Parameters (CFP) per equation
