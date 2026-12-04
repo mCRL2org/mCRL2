@@ -148,6 +148,7 @@ class pbesreach_algorithm
     std::vector<boost::dynamic_bitset<>> m_summand_patterns;
     std::vector<boost::dynamic_bitset<>> m_group_patterns;
     std::vector<std::size_t> m_variable_order;
+    std::size_t m_propvar_level; // the level at which the propositional variable is stored, i.e. m_variable_order[m_propvar_level] == 0
     std::size_t m_learner_generation = symbolic::new_learner_generation(); // for parallel learning, see symbolic::worker_learner
 
     // An exception during saturation must not unwind through the Lace tasks of the recursion: the first one is
@@ -239,8 +240,11 @@ class pbesreach_algorithm
 
       symbolic::adjust_read_write_patterns(m_summand_patterns, m_options);
 
-      m_variable_order = symbolic::compute_variable_order(m_options.variable_order, m_process_parameters.size(), m_summand_patterns, true);
-      assert(m_variable_order[0] == 0); // It is required that the propositional variable name stays up front
+      // The orders 'random' and 'weighted' keep the propositional variable at the first level, and a user defined
+      // order may store it at any level.
+      bool exclude_first_variable = m_options.variable_order == "random" || m_options.variable_order == "weighted";
+      m_variable_order = symbolic::compute_variable_order(m_options.variable_order, m_process_parameters.size(), m_summand_patterns, exclude_first_variable);
+      m_propvar_level = std::find(m_variable_order.begin(), m_variable_order.end(), 0) - m_variable_order.begin();
       mCRL2log(log::log_level_t::debug) << "variable order = " << core::detail::print_list(m_variable_order) << std::endl;
       m_summand_patterns = symbolic::reorder_read_write_patterns(m_summand_patterns, m_variable_order);
 
@@ -711,11 +715,17 @@ class pbesreach_algorithm
       return m_data_index;
     }
 
-    /// eturns The variable order, i.e. level i of the LDDs stores position variable_order()[i] of the state
+    /// \returns The variable order, i.e. level i of the LDDs stores position variable_order()[i] of the state
     ///          vector [propvar, param_0, ..., param_{n-2}].
     const std::vector<std::size_t>& variable_order() const
     {
       return m_variable_order;
+    }
+
+    /// \returns The level at which the propositional variable is stored.
+    std::size_t propvar_level() const
+    {
+      return m_propvar_level;
     }
 
     const std::vector<boost::dynamic_bitset<>>& read_write_patterns() const

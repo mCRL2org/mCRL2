@@ -44,6 +44,7 @@ public:
       symbolic_parity_game G(pbes(),
         summand_groups(),
         data_index(),
+        propvar_level(),
         V,
         m_options.no_relprod,
         m_options.chaining,
