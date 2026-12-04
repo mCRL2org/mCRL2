@@ -1,0 +1,7 @@
+act a, b;
+proc P(n: Nat) =
+    (n < 3) -> a . P(n + 1)
+  + (n == 3) -> tau . P(4)
+  + (n == 4) -> tau . P(3)
+  + (n == 4) -> b . P(0);
+init P(0);
