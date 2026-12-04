@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -169,7 +169,7 @@ namespace mcrl2::lps
 
       std::vector<std::pair<state, std::list<transition>>> todo;
 
-      if (m_options.number_of_threads>0)
+      if (m_options.number_of_threads>1)
       {
         throw mcrl2::runtime_error("DFS exploration cannot be performed with multiple threads.");
       }
