@@ -15,7 +15,6 @@ eqn  IsFresh(wafer(s))       = is_fresh(s);
      IsExposed(wafer(s))     = is_exposed(s);
      MakeMeasured(wafer(s))  = wafer(measured);
      MakeExposed(wafer(s))   = wafer(exposed);
-     % MakeDummy(wafer(s))     = wafer(dummy);
      DummyWafer     = wafer(dummy);
 
 sort WaferList = List (Wafer);
