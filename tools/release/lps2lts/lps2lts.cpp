@@ -326,10 +326,6 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
          {
            parser.error("Option 'error-trace' can only be used in single thread mode.");
          }
-         if (parser.has_option("confluence"))
-         {
-           parser.error("Option 'confluence' can only be used in single thread mode.");
-         }
          if (options.generate_traces)
          {
            parser.error("Option 'trace' can only be used in single thread mode.");
