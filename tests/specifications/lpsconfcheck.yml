@@ -9,6 +9,8 @@ nodes:
     type: aut
   l5:
     type: aut
+  l6:
+    type: aut
 
 tools:
   t1:
@@ -36,6 +38,16 @@ tools:
     output: []
     args: [-ebranching-bisim]
     name: ltscompare
+  t6:
+    input: [l3]
+    output: [l6]
+    args: [-c, '--threads=8']
+    name: lps2lts
+  t7:
+    input: [l4, l6]
+    output: []
+    args: [-ebranching-bisim]
+    name: ltscompare
 
 result: |
-  result = t5.value['result']
+  result = t5.value['result'] and t7.value['result']
