@@ -146,6 +146,10 @@ struct pbes_summand_group: public symbolic::summand_group
       used.insert(2*j + 1);
     }
 
+    // The propositional variable is position 0 of the state vector, which the variable order may store at any level.
+    std::size_t propvar_level = std::find(variable_order.begin(), variable_order.end(), 0) - variable_order.begin();
+    const data::variable& propvar = *std::next(process_parameters.begin(), propvar_level);
+
     const auto& equations = pbesspec.equations();
     std::size_t k = 0;
     for (const auto& equation : equations)
@@ -165,7 +169,7 @@ struct pbes_summand_group: public symbolic::summand_group
           const pbes_system::srf_summand& smd = equation_summands[j];
           auto next_state = make_state(smd.variable(), propvar_map);
           next_state = symbolic::permute_copy(next_state, variable_order);
-          summands.emplace_back(data::and_(data::equal_to(process_parameters.front(), propvar_map.at(X_i)), smd.condition()), smd.parameters(), project(as_vector(next_state), write), copy);
+          summands.emplace_back(data::and_(data::equal_to(propvar, propvar_map.at(X_i)), smd.condition()), smd.parameters(), project(as_vector(next_state), write), copy);
         }
       }
     }

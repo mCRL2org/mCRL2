@@ -231,15 +231,32 @@ inline std::string print_strategy(const ldd& S, const ldd& V)
 }
 
 
+/// \brief Returns { x in X | x[level] = value }.
+inline ldd fix_element(const ldd& X, std::size_t level, std::uint32_t value)
+{
+  if (level == 0)
+  {
+    return sylvan::ldds::fix_first_element(X, value);
+  }
+
+  // Match the levels before `level` with anything, `level` with value, and keep the levels after it.
+  std::vector<std::uint32_t> meta(level, 0);
+  meta.push_back(1);
+  meta.push_back(static_cast<std::uint32_t>(-1));
+  return sylvan::ldds::match(X, sylvan::ldds::cube(std::vector<std::uint32_t>{value}), sylvan::ldds::cube(meta));
+}
+
 /// \brief maps proposition variable ldd values to (rank, is_disjunctive)
+/// \param propvar_level The level at which the propositional variable is stored.
 inline std::map<std::size_t, std::pair<std::size_t, bool>> compute_equation_info(const pbes_system::srf_pbes& pbes,
-    const std::vector<symbolic::data_expression_index>& data_index)
+    const std::vector<symbolic::data_expression_index>& data_index,
+    std::size_t propvar_level)
 {
   pbes_system::pbes_equation_index equation_index(pbes);
 
   // map propositional variable names to the corresponding ldd value
   std::map<core::identifier_string, std::uint32_t> propvar_index;
-  for (const data::data_expression& X: data_index[0])
+  for (const data::data_expression& X: data_index[propvar_level])
   {
     const auto& X_ = atermpp::down_cast<data::function_symbol>(X);
     std::uint32_t i = propvar_index.size();
@@ -285,11 +302,13 @@ class symbolic_parity_game
   public:
 
     /// \brief Determine a symbolic parity game from the given pbes, transition groups and index.
+    /// \param propvar_level the level at which the propositional variable is stored.
     /// \param V the set of reachable vertices.
     symbolic_parity_game(
       const srf_pbes& pbes,
       const std::vector<symbolic::summand_group> summand_groups,
       const std::vector<symbolic::data_expression_index>& data_index,
+      std::size_t propvar_level,
       const ldd& V,
       bool no_relprod,
       bool chaining,
@@ -301,7 +320,7 @@ class symbolic_parity_game
       using utilities::detail::contains;
 
       // Determine priority and owner from the given pbes.
-      auto equation_info = detail::compute_equation_info(pbes, data_index);
+      auto equation_info = detail::compute_equation_info(pbes, data_index, propvar_level);
 
       m_V[0] = empty_set();
       m_V[1] = empty_set();
@@ -311,7 +330,7 @@ class symbolic_parity_game
       {
         auto rank = p.first;
         auto is_disjunctive = p.second;
-        ldd X = fix_first_element(V, value);
+        ldd X = detail::fix_element(V, propvar_level, value);
 
         auto j = m_rank_map.find(rank);
         if (j == m_rank_map.end())

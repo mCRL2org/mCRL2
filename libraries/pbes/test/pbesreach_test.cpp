@@ -65,7 +65,23 @@ static const std::vector<std::pair<std::string, option_setter>> variants = {
   {"--recursive-saturation --cached --deadlock", [](pbes_system::symbolic_reachability_options& o) { o.recursive_saturation = true; o.cached = true; o.detect_deadlocks = true; }},
   {"--reach --cached", [](pbes_system::symbolic_reachability_options& o) { o.reach = true; o.cached = true; }},
   {"--reach --cached --deadlock", [](pbes_system::symbolic_reachability_options& o) { o.reach = true; o.cached = true; o.detect_deadlocks = true; }},
+  {"--reorder=random", [](pbes_system::symbolic_reachability_options& o) { o.variable_order = "random"; }},
+  {"--reorder=random --saturation", [](pbes_system::symbolic_reachability_options& o) { o.variable_order = "random"; o.saturation = true; }},
 };
+
+/// \returns The variable order '1 2 ... n-1 0', which stores the propositional variable (position 0 of the state
+///          vector) at the last level and keeps the parameters in their order.
+static std::string propvar_last_order(const pbes_system::pbes& p)
+{
+  const pbes_system::srf_pbes srf = pbes_system::preprocess<false>(p, pbes_system::symbolic_reachability_options());
+  const std::size_t n = srf.equations().front().variable().parameters().size() + 1;
+  std::string result;
+  for (std::size_t i = 1; i < n; i++)
+  {
+    result += std::to_string(i) + " ";
+  }
+  return result + "0";
+}
 
 /// \returns The answer, and the number of reachable vertices.
 static std::pair<bool, double> solve(const pbes_system::pbes& p, const pbes_system::symbolic_reachability_options& options)
@@ -77,7 +93,7 @@ static std::pair<bool, double> solve(const pbes_system::pbes& p, const pbes_syst
   {
     return {sylvan::ldds::includes(reach.partial_solution().winning[0], reach.initial_state()), sylvan::ldds::satcount(reach.V())};
   }
-  pbes_system::symbolic_parity_game G(reach.pbes(), reach.summand_groups(), reach.data_index(), reach.V(),
+  pbes_system::symbolic_parity_game G(reach.pbes(), reach.summand_groups(), reach.data_index(), reach.propvar_level(), reach.V(),
                                       options.no_relprod, options.chaining, options.compute_strategy);
   pbes_system::symbolic_pbessolve_algorithm solver(G, options.check_strategy, options.compute_strategy);
   auto [result, solution] = solver.solve(reach.initial_state(), reach.V(), reach.deadlocks(), reach.partial_solution());
@@ -103,6 +119,21 @@ TASK_IMPL_0(bool, pbesreach_test_task)
       pbes_system::symbolic_reachability_options options;
       set_options(options);
       BOOST_TEST_CONTEXT("variant " << name << " on " << text)
+      {
+        const auto [answer, vertices] = solve(p, options);
+        BOOST_CHECK_EQUAL(answer, expected_answer);
+        BOOST_CHECK_EQUAL(vertices, expected_vertices);
+      }
+    }
+
+    // A user defined order that stores the propositional variable at the last level.
+    const std::string order = propvar_last_order(p);
+    for (bool saturation: {false, true})
+    {
+      pbes_system::symbolic_reachability_options options;
+      options.variable_order = order;
+      options.saturation = saturation;
+      BOOST_TEST_CONTEXT("variant --reorder='" << order << "'" << (saturation ? " --saturation" : "") << " on " << text)
       {
         const auto [answer, vertices] = solve(p, options);
         BOOST_CHECK_EQUAL(answer, expected_answer);
