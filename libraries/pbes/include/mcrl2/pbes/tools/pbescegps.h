@@ -219,12 +219,8 @@ public:
       {
         bp::ipstream output_sym_stream;
         bp::opstream input_sym_stream;
-        const std::string symbolic_structure_graph_arg
-          = options.symbolic_structure_graph_complete ? " --structure-graph-complete"
-            : options.symbolic_structure_graph        ? " --structure-graph-symbolic"
-                                                      : "";
-        const std::string command = "pbessolvesymbolic - " + options.solve_symbolic_args + symbolic_structure_graph_arg
-                                    + " --structure-graph-out=" + structure_graph_path;
+        const std::string command
+          = "pbessolvesymbolic - " + options.solve_symbolic_args + " --structure-graph-out=" + structure_graph_path;
         mCRL2log(log::log_level_t::debug) << "Solving symbolic with command: " << command << std::endl;
         sym_process = bp::child(command, bp::std_in<input_sym_stream, bp::std_out> output_sym_stream);
 

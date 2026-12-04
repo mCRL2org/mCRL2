@@ -98,8 +98,6 @@ BOOST_AUTO_TEST_CASE(test_child_only_options_are_rejected)
   BOOST_CHECK_THROW(parse_solve_symbolic_args("--file=example.lps", data::rewrite_strategy::jitty), mcrl2::runtime_error);
   BOOST_CHECK_THROW(parse_solve_symbolic_args("--evidence-file=evidence.lps", data::rewrite_strategy::jitty), mcrl2::runtime_error);
   BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-out=graph.bin", data::rewrite_strategy::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-symbolic", data::rewrite_strategy::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-complete", data::rewrite_strategy::jitty), mcrl2::runtime_error);
   BOOST_CHECK_THROW(parse_solve_symbolic_args("--info", data::rewrite_strategy::jitty), mcrl2::runtime_error);
   BOOST_CHECK_THROW(parse_solve_symbolic_args("--naive-counter-example-instantiation", data::rewrite_strategy::jitty),
     mcrl2::runtime_error);

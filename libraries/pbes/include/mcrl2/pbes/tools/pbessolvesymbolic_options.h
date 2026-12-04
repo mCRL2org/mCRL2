@@ -171,14 +171,6 @@ inline void add_pbessolvesymbolic_options(mcrl2::utilities::interface_descriptio
     "3 alternative split for conjunctive conditions where even more states can become reachable.");
   desc.add_hidden_option("naive-counter-example-instantiation",
     "run the naive instantiation algorithm for pbes with counter example information");
-  desc.add_hidden_option("structure-graph-symbolic",
-    "build the structure graph directly from the symbolic game and strategy, without the second "
-    "(explicit) instantiation. Only used together with --structure-graph-out and when no evidence "
-    "is requested.");
-  desc.add_hidden_option("structure-graph-complete",
-    "like --structure-graph-symbolic, but materialise every successor in the winning region instead "
-    "of pruning the walk to one winner strategy successor. Only used together with --structure-graph-out "
-    "and when no evidence is requested.");
   desc.add_hidden_option("no-determinize-strategy",
     "do not restrict the strategy to a single successor per vertex during the second "
     "instantiation. Keeping one successor is sound because every edge that the symbolic solver "
@@ -230,8 +222,6 @@ inline void parse_pbessolvesymbolic_options(const mcrl2::utilities::command_line
   options.reset_parameters = parser.has_option("reset");
   options.naive_counter_example_instantiation = parser.has_option("naive-counter-example-instantiation");
   options.determinize_strategy = !parser.has_option("no-determinize-strategy");
-  options.symbolic_structure_graph = parser.has_option("structure-graph-symbolic");
-  options.symbolic_structure_graph_complete = parser.has_option("structure-graph-complete");
   if (!options.make_total)
   {
     options.detect_deadlocks = true; // This is a required setting if the pbes is not total.
@@ -391,10 +381,6 @@ inline pbessolvesymbolic_settings parse_solve_symbolic_args(const std::string& a
       unsupported_option{.option = "evidence-file",
         .reason = "counter example generation requires a spawned pbessolvesymbolic"},
       unsupported_option{.option = "structure-graph-out",
-        .reason = "the structure graph is queried lazily from the in-process symbolic game"},
-      unsupported_option{.option = "structure-graph-symbolic",
-        .reason = "the structure graph is queried lazily from the in-process symbolic game"},
-      unsupported_option{.option = "structure-graph-complete",
         .reason = "the structure graph is queried lazily from the in-process symbolic game"},
       unsupported_option{.option = "info",
         .reason = "--info makes pbessolvesymbolic print read/write information instead of solving"},

@@ -92,8 +92,6 @@ protected:
     m_options.instantiate_infinite_quantifier_guards = parser.has_option("instantiate-infinite-quantifier-guards");
     m_options.rules_ideal = parser.has_option("rules-ideal");
     m_options.solve_symbolic = parser.has_option("solve-symbolic-args");
-    m_options.symbolic_structure_graph = parser.has_option("symbolic-structure-graph");
-    m_options.symbolic_structure_graph_complete = parser.has_option("symbolic-structure-graph-complete");
     m_options.solve_symbolic_lazy = parser.has_option("symbolic-structure-graph-lazy");
     m_options.stategraph = parser.has_option("stategraph");
     m_options.solve_symbolic_args = parser.option_argument_as<std::string>("solve-symbolic-args");
@@ -163,14 +161,6 @@ protected:
       "are parsed in-process instead: they configure the in-process symbolic solver, the outer -r/--rewriter is their "
       "default, --threads sets the number of Lace workers, and options that only a spawned pbessolvesymbolic can act "
       "on (--file, --evidence-file, --structure-graph-*, --info) are rejected.");
-    desc.add_option("symbolic-structure-graph",
-      "Build the structure graph directly from the symbolic game and its winning strategy, instead of "
-      "the second (explicit) instantiation in pbessolvesymbolic.");
-    desc.add_option("symbolic-structure-graph-complete",
-      "Like --symbolic-structure-graph, but build the complete structure graph from the symbolic game: "
-      "materialise every successor in the winning region instead of pruning the walk to one winner "
-      "strategy successor. This gives refinement more edges to match, at the cost of a larger graph. "
-      "Requires --solve-symbolic-args.");
     desc.add_option("symbolic-structure-graph-lazy",
       "Solve each approximation in-process (one Sylvan runtime for the whole run) and let refinement "
       "lazily query the symbolic winning region instead of materialising a structure graph. This is the "

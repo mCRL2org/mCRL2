@@ -114,8 +114,6 @@ struct pbescegps_options
   bool init_control_flow = false;
   bool solve_symbolic = false;
   bool solve_symbolic_lazy = false; // solve and refine in-process, lazily querying the symbolic game
-  bool symbolic_structure_graph = false; // build graph symbolically
-  bool symbolic_structure_graph_complete = false; // build the complete graph symbolically
   bool stategraph = false;
   var_choice_strategy var_choice = var_choice_strategy::lhs;
   std::string solve_symbolic_args = ""; // arguments for the symbolic solver
@@ -138,9 +136,6 @@ inline std::ostream& operator<<(std::ostream& out, const pbescegps_options& opti
   out << "init-cfp = " << std::boolalpha << options.init_control_flow << std::endl;
   out << "solve-symbolic = " << std::boolalpha << options.solve_symbolic << std::endl;
   out << "solve-symbolic-lazy = " << std::boolalpha << options.solve_symbolic_lazy << std::endl;
-  out << "symbolic-structure-graph = " << std::boolalpha << options.symbolic_structure_graph << std::endl;
-  out << "symbolic-structure-graph-complete = " << std::boolalpha << options.symbolic_structure_graph_complete
-      << std::endl;
   out << "stategraph = " << std::boolalpha << options.stategraph << std::endl;
   out << "var-choice = " << options.var_choice << std::endl;
   out << "solve-symbolic-args = " << options.solve_symbolic_args << std::endl;
