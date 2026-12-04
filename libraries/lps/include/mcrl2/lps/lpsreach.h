@@ -23,7 +23,10 @@
 #include "mcrl2/lps/symbolic_lts.h"
 #include "mcrl2/lps/detail/replace_global_variables.h"
 #include "mcrl2/symbolic/ordering.h"
+#include "mcrl2/symbolic/parallel_groups.h"
 #include "mcrl2/symbolic/print.h"
+#include "mcrl2/symbolic/reach.h"
+#include "mcrl2/symbolic/saturation.h"
 #include "mcrl2/symbolic/symbolic_reachability.h"
 #include "mcrl2/utilities/stopwatch.h"
 
@@ -41,10 +44,10 @@ class lpsreach_algorithm
     using enumerator_element = data::enumerator_list_element_with_substitution<>;
 
     template <typename Context, bool ActionLabel>
-    friend void symbolic::learn_successors_callback(WorkerP*, Task*, std::uint32_t* v, std::size_t n, void* context);
+    friend sylvan::MDD symbolic::learn_successors_callback(WorkerP*, Task*, std::uint32_t* v, std::size_t n, void* context);
 
   protected:
-    const symbolic::symbolic_reachability_options& m_options;
+    const symbolic::symbolic_reachability_options m_options;
     data::rewriter m_rewr;
     data::mutable_indexed_substitution<> m_sigma;
     data::enumerator_identifier_generator m_id_generator;
@@ -53,7 +56,19 @@ class lpsreach_algorithm
     std::vector<boost::dynamic_bitset<>> m_group_patterns;
     std::vector<std::size_t> m_variable_order;
     symbolic_lts m_lts;
-    
+    ldd m_deadlocks; // with --deadlock: the reachable states without successors, after run()
+
+    // For parallel learning: the data specification for the learners of the workers (symbolic::worker_learner),
+    // and the number that tells the learners of this instance apart.
+    data::data_specification m_dataspec;
+    std::size_t m_learner_generation = symbolic::new_learner_generation();
+
+    // An exception during saturation must not unwind through the Lace tasks of the recursion: the first one is
+    // kept here, learning stops, and the run rethrows it after the recursion.
+    std::atomic<bool> m_saturation_failed{false};
+    std::mutex m_saturation_error_mutex;
+    std::exception_ptr m_saturation_error;
+
     /// \brief Rewrites all arguments of the given action.
     template<typename Rewriter, data::IsSubstitution Substitution>
     lps::multi_action rewrite_action(const lps::multi_action& a, const Rewriter& rewr, const Substitution& sigma)
@@ -75,14 +90,166 @@ class lpsreach_algorithm
         );
     }
 
-    // R.L := R.L U {(x,y) in R | x in X}
-    void learn_successors(std::size_t i, symbolic::summand_group& R, const ldd& X)
+    /// \brief The learning (expand) callback of saturation: learns the transitions of group i for the projected states X.
+    /// \details An exception must not unwind through the Lace tasks of the recursion: the first one is kept, learning
+    ///          stops, and the run rethrows it after the recursion.
+    static void saturation_expand(void* context, std::size_t i, sylvan::MDD X_)
     {
-      mCRL2log(log::trace) << "learn successors of summand group " << i << " for X = " << print_states(m_lts.data_index, X, R.read) << std::endl;
+      auto& algorithm = *static_cast<lpsreach_algorithm*>(context);
+      if (algorithm.m_saturation_failed.load(std::memory_order_relaxed))
+      {
+        return;
+      }
+      try
+      {
+        using namespace sylvan::ldds;
+        auto& R = algorithm.m_lts.summand_groups[i];
+        ldd X(X_);
+        ldd domain(R.Ldomain.load()); // a protected copy: another worker may replace R.Ldomain meanwhile
+        ldd Y = minus(X, domain);
+        if (Y != empty_set())
+        {
+          // With more than one worker, the recursion runs in parallel and so does learning.
+          algorithm.learn_successors(i, R, Y);
+        }
+      }
+      catch (...)
+      {
+        std::scoped_lock guard(algorithm.m_saturation_error_mutex);
+        if (!algorithm.m_saturation_error)
+        {
+          algorithm.m_saturation_error = std::current_exception();
+        }
+        algorithm.m_saturation_failed.store(true);
+      }
+    }
 
+    /// \brief Learns the groups that read and write no parameter, for the reachable states visited. Recursive
+    /// saturation and REACH leave them out, since they cannot add states; but their transitions (self-loops) belong
+    /// to the deadlock detection and to the symbolic LTS.
+    void learn_groups_without_parameters(const ldd& visited)
+    {
       using namespace sylvan::ldds;
-      std::pair<lpsreach_algorithm&, symbolic::summand_group&> context{*this, R};
-      sat_all_nopar(X, symbolic::learn_successors_callback<std::pair<lpsreach_algorithm&, lps_summand_group&>, true>, &context);
+      auto& R = m_lts.summand_groups;
+      for (std::size_t i = 0; i < R.size(); i++)
+      {
+        if (R[i].read.empty() && R[i].write.empty())
+        {
+          ldd X = project(visited, R[i].Ip);
+          learn_successors(i, R[i], m_options.cached ? minus(X, R[i].Ldomain) : X);
+        }
+      }
+    }
+
+    /// \brief With --deadlock, reports the states of visited without successors, after a run that has learned the
+    /// relations of all groups for all of visited (recursive saturation, REACH). Since the successors of visited are in
+    /// visited, those are the states of visited without a successor in visited.
+    void report_deadlocks_of_complete_run(const ldd& visited)
+    {
+      using namespace sylvan::ldds;
+      if (m_options.detect_deadlocks)
+      {
+        m_deadlocks = minus(visited, symbolic::relprev_groups_parallel(visited, visited, m_lts.summand_groups));
+        mCRL2log(log::log_level_t::verbose) << "found " << std::setw(12) << print_size(m_deadlocks) << " deadlocks" << std::endl;
+      }
+    }
+
+    /// \brief Prints the learning statistics of the groups (verbose).
+    void report_learning(const std::vector<lps_summand_group>& R)
+    {
+      double total_time = 0.0;
+      for (std::size_t i = 0; i < R.size(); i++)
+      {
+        mCRL2log(log::log_level_t::verbose) << "group " << std::setw(4) << i << " contains " << std::setw(10) << print_size(R[i].L) << " transitions (learn time = "
+                               << std::setw(5) << std::setprecision(2) << std::fixed << R[i].learn_time << "s with " << std::setw(9) << R[i].learn_calls
+                               << " calls, cached " << print_size(R[i].Ldomain) << " values" << ")" << std::endl;
+        total_time += R[i].learn_time;
+      }
+      mCRL2log(log::log_level_t::verbose) << "learning transitions took " << total_time << "s" << std::endl;
+    }
+
+    /// \brief Computes the reachable states with recursive saturation (symbolic::saturate), learning the relations of
+    /// the groups on the fly.
+    ldd run_recursive_saturation()
+    {
+      using namespace sylvan::ldds;
+      auto& R = m_lts.summand_groups;
+      stopwatch timer;
+
+      symbolic::saturation_context context;
+      for (std::size_t i = 0; i < R.size(); i++)
+      {
+        symbolic::saturation_relation r;
+        if (symbolic::make_saturation_relation(R[i], i, r))
+        {
+          context.rels.push_back(r);
+        }
+      }
+      context.parallel = lace_workers() > 1;
+      context.expand = &lpsreach_algorithm::saturation_expand;
+      context.expand_context = this;
+
+      std::size_t calls = 0;
+      ldd visited = symbolic::saturate(context, m_lts.initial_state, calls);
+      if (m_saturation_error)
+      {
+        std::rethrow_exception(m_saturation_error);
+      }
+
+      learn_groups_without_parameters(visited);
+      std::cout << "number of states = " << print_size(visited) << " (time = " << std::setprecision(2) << std::fixed << timer.seconds() << "s)" << std::endl;
+      report_deadlocks_of_complete_run(visited);
+      mCRL2log(log::log_level_t::verbose) << "saturation took " << calls << " passes" << std::endl;
+      report_learning(R);
+      m_lts.states = visited;
+      return visited;
+    }
+
+    /// \brief Computes the reachable states with the REACH operation (symbolic::reach), learning the relations of
+    /// the groups on the fly.
+    ldd run_reach()
+    {
+      using namespace sylvan::ldds;
+      auto& R = m_lts.summand_groups;
+      stopwatch timer;
+
+      std::vector<symbolic::saturation_relation> rels;
+      for (std::size_t i = 0; i < R.size(); i++)
+      {
+        symbolic::saturation_relation r;
+        if (symbolic::make_saturation_relation(R[i], i, r))
+        {
+          rels.push_back(r);
+        }
+      }
+      symbolic::reach_context context;
+      symbolic::make_reach_context(context, m_lts.process_parameters.size(), rels);
+      context.expand = &lpsreach_algorithm::saturation_expand;
+      context.expand_context = this;
+
+      ldd visited = symbolic::reach(context, m_lts.initial_state);
+      if (m_saturation_error)
+      {
+        std::rethrow_exception(m_saturation_error);
+      }
+
+      learn_groups_without_parameters(visited);
+      std::cout << "number of states = " << print_size(visited) << " (time = " << std::setprecision(2) << std::fixed << timer.seconds() << "s)" << std::endl;
+      report_deadlocks_of_complete_run(visited);
+      mCRL2log(log::log_level_t::verbose) << "REACH took " << context.top_iterations << " iterations on the first level" << std::endl;
+      report_learning(R);
+      m_lts.states = visited;
+      return visited;
+    }
+
+    // R.L := R.L U {(x,y) in R | x in X}
+    void learn_successors(std::size_t i, lps_summand_group& R, const ldd& X)
+    {
+      mCRL2log(log::log_level_t::trace) << "learn successors of summand group " << i << " for X = " << print_states(m_lts.data_index, X, R.read) << std::endl;
+
+      using context_type = symbolic::learn_context<lpsreach_algorithm, lps_summand_group>;
+      context_type context(*this, R, m_options, m_learner_generation, m_rewr, m_sigma, m_enumerator, m_dataspec);
+      symbolic::learn_successors<true>(context, X, m_options.cached);
     }
 
     template <typename Specification>
@@ -117,7 +284,8 @@ class lpsreach_algorithm
     lpsreach_algorithm(const lps::specification& lpsspec, const symbolic::symbolic_reachability_options& options_)
       : m_options(options_),
         m_rewr(symbolic::construct_rewriter(lpsspec.data(), m_options.rewrite_strategy, lps::find_function_symbols(lpsspec), m_options.remove_unused_rewrite_rules)),
-        m_enumerator(m_rewr, lpsspec.data(), m_rewr, m_id_generator, false)
+        m_enumerator(m_rewr, lpsspec.data(), m_rewr, m_id_generator, false),
+        m_dataspec(lpsspec.data())
     {
       using utilities::detail::as_vector;
 
@@ -134,28 +302,34 @@ class lpsreach_algorithm
       data::data_expression_list initial_state(initial_values.begin(), initial_values.end());
 
       m_summand_patterns = compute_read_write_patterns(lpsspec_);
-      mCRL2log(log::debug) << "Original read/write matrix:" << std::endl;
-      mCRL2log(log::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
+      mCRL2log(log::log_level_t::debug) << "Original read/write matrix:" << std::endl;
+      mCRL2log(log::log_level_t::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
 
       symbolic::adjust_read_write_patterns(m_summand_patterns, m_options);
 
       m_variable_order = symbolic::compute_variable_order(m_options.variable_order, m_lts.process_parameters.size(), m_summand_patterns);
-      mCRL2log(log::debug) << "variable order = " << core::detail::print_list(m_variable_order) << std::endl;
+      mCRL2log(log::log_level_t::debug) << "variable order = " << core::detail::print_list(m_variable_order) << std::endl;
       m_summand_patterns = symbolic::reorder_read_write_patterns(m_summand_patterns, m_variable_order);
 
       m_lts.process_parameters = symbolic::permute_copy(m_lts.process_parameters, m_variable_order);
+      // With several Lace workers, they all insert into the data and action indices at the same time.
+      const std::size_t index_threads = lace_workers();
       for (const data::variable& param : m_lts.process_parameters)
       {
-        m_lts.data_index.emplace_back(param.sort());
+        m_lts.data_index.emplace_back(param.sort(), index_threads);
+      }
+      if (index_threads > 1)
+      {
+        m_lts.action_index = atermpp::indexed_set<lps::multi_action, utilities::detail::GlobalThreadSafe>(index_threads);
       }
 
       m_lts.initial_state = symbolic::state2ldd(symbolic::permute_copy(initial_state, m_variable_order), m_lts.data_index);
-      mCRL2log(log::debug) << "process parameters = " << core::detail::print_list(m_lts.process_parameters) << std::endl;
+      mCRL2log(log::log_level_t::debug) << "process parameters = " << core::detail::print_list(m_lts.process_parameters) << std::endl;
 
       std::vector<std::set<std::size_t>> groups = symbolic::compute_summand_groups(m_options.summand_groups, m_summand_patterns);
       for (const auto& group: groups)
       {
-        mCRL2log(log::debug) << "group " << core::detail::print_set(group) << std::endl;
+        mCRL2log(log::log_level_t::debug) << "group " << core::detail::print_set(group) << std::endl;
       }
       m_group_patterns = symbolic::compute_summand_group_patterns(m_summand_patterns, groups);
       for (std::size_t j = 0; j < m_group_patterns.size(); j++)
@@ -165,11 +339,11 @@ class lpsreach_algorithm
 
       for (std::size_t i = 0; i < m_lts.summand_groups.size(); i++)
       {
-        mCRL2log(log::debug) << "=== summand group " << i << " ===\n" << m_lts.summand_groups[i] << std::endl;
+        mCRL2log(log::log_level_t::debug) << "=== summand group " << i << " ===\n" << m_lts.summand_groups[i] << std::endl;
       }
 
-      mCRL2log(log::debug) << "Final read/write matrix:" << std::endl;
-      mCRL2log(log::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
+      mCRL2log(log::log_level_t::debug) << "Final read/write matrix:" << std::endl;
+      mCRL2log(log::log_level_t::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
     }
 
     /// \brief Computes relprod(U, group).
@@ -178,15 +352,57 @@ class lpsreach_algorithm
       if (m_options.no_relprod)
       {
         ldd z = symbolic::alternative_relprod(U, group);
-        mCRL2log(log::trace) << "relprod(" << i << ", todo) = " << print_states(m_lts.data_index, z) << std::endl;
+        mCRL2log(log::log_level_t::trace) << "relprod(" << i << ", todo) = " << print_states(m_lts.data_index, z) << std::endl;
         return z;
       }
       else
       {
         ldd z = relprod(U, group.L, group.Ir);
-        mCRL2log(log::trace) << "relprod(" << i << ", todo) = " << print_states(m_lts.data_index, z) << std::endl;
+        mCRL2log(log::log_level_t::trace) << "relprod(" << i << ", todo) = " << print_states(m_lts.data_index, z) << std::endl;
         return z;
       }
+    }
+
+    /// \brief Perform a single breadth first step, applying the transition groups in parallel.
+    /// Only for the regular mode (no chaining, no saturation): there, every group reads the same todo.
+    /// First the projections of all groups are computed in parallel, then all groups learn at the same time (each in
+    /// parallel), and then all relprods and their unions run in a parallel tree.
+    /// \returns The tuple <visited, todo, deadlocks>
+    std::tuple<ldd, ldd, ldd> step_parallel_groups(const ldd& visited, const ldd& todo, bool learn_transitions, bool detect_deadlocks)
+    {
+      using namespace sylvan::ldds;
+      auto& R = m_lts.summand_groups;
+
+      if (learn_transitions)
+      {
+        // With --cached, the projections minus the values that have been learned before.
+        std::vector<ldd> projections = symbolic::project_groups_parallel(todo, R, m_options.cached);
+        // With the per-worker learners, the groups learn at the same time (each with lddmc_collect inside),
+        // through the expand callback of saturation and REACH.
+        symbolic::expand_groups_parallel(projections, &lpsreach_algorithm::saturation_expand, this);
+        if (m_saturation_error)
+        {
+          std::rethrow_exception(m_saturation_error);
+        }
+      }
+
+      // Every group removes visited from its successors before the unions, so that the unions only carry new
+      // states. Not with deadlock detection, which needs all successors.
+      ldd todo1 = symbolic::relprod_groups_parallel(todo, R, nullptr, detect_deadlocks ? empty_set() : visited);
+      ldd potential_deadlocks = empty_set();
+      if (detect_deadlocks)
+      {
+        // As in step(): the set of potential deadlocks shrinks group by group, which keeps the later relprevs
+        // cheap. Using the union of the successors of all groups gives the same result as the partial unions in
+        // step(), because todo1 contains every successor of todo.
+        potential_deadlocks = todo;
+        for (std::size_t i = 0; i < R.size(); i++)
+        {
+          potential_deadlocks = minus(potential_deadlocks, relprev(todo1, R[i].L, R[i].Ir, potential_deadlocks));
+        }
+        todo1 = minus(todo1, visited);
+      }
+      return std::make_tuple(union_(visited, todo), todo1, potential_deadlocks);
     }
 
     /// \brief Perform a single breadth first step.
@@ -195,6 +411,11 @@ class lpsreach_algorithm
     {
       using namespace sylvan::ldds;
       auto& R = m_lts.summand_groups;
+
+      if (lace_workers() > 1 && !m_options.saturation && !m_options.chaining && !m_options.no_relprod)
+      {
+        return step_parallel_groups(visited, todo, learn_transitions, detect_deadlocks);
+      }
 
       ldd todo1 = empty_set();
       ldd potential_deadlocks = detect_deadlocks ? todo : empty_set();
@@ -211,7 +432,7 @@ class lpsreach_algorithm
             ldd proj = project(m_options.chaining ? todo1 : todo, R[i].Ip);
             learn_successors(i, R[i], m_options.cached ? minus(proj, R[i].Ldomain) : proj);
 
-            mCRL2log(log::trace) << "L =\n" << print_relation(m_lts.data_index, R[i].L, R[i].read, R[i].write) << std::endl;
+            mCRL2log(log::log_level_t::trace) << "L =\n" << print_relation(m_lts.data_index, R[i].L, R[i].read, R[i].write) << std::endl;
           }
 
           todo1 = union_(todo1, relprod_impl(m_options.chaining ? todo1 : todo, R[i], i));
@@ -235,7 +456,7 @@ class lpsreach_algorithm
             ldd proj = project(todo1, R[i].Ip);
             learn_successors(i, R[i], m_options.cached ? minus(proj, R[i].Ldomain) : proj);
 
-            mCRL2log(log::trace) << "L =\n" << print_relation(m_lts.data_index, R[i].L, R[i].read, R[i].write) << std::endl;
+            mCRL2log(log::log_level_t::trace) << "L =\n" << print_relation(m_lts.data_index, R[i].L, R[i].read, R[i].write) << std::endl;
           }
 
           // Apply one transition relation repeatedly.
@@ -274,10 +495,18 @@ class lpsreach_algorithm
     ldd run()
     {
       using namespace sylvan::ldds;
+      if (m_options.reach)
+      {
+        return run_reach();
+      }
+      if (m_options.recursive_saturation)
+      {
+        return run_recursive_saturation();
+      }
       auto& R = m_lts.summand_groups;
       std::size_t iteration_count = 0;
 
-      mCRL2log(log::trace) << "initial state = " << core::detail::print_list(m_lts.initial_state) << std::endl;
+      mCRL2log(log::log_level_t::trace) << "initial state = " << core::detail::print_list(m_lts.initial_state) << std::endl;
 
       auto start = std::chrono::steady_clock::now();
       ldd x = m_lts.initial_state;
@@ -291,18 +520,18 @@ class lpsreach_algorithm
       {
         stopwatch loop_start;
         iteration_count++;
-        mCRL2log(log::trace) << "--- iteration " << iteration_count << " ---" << std::endl;
-        mCRL2log(log::trace) << "todo = " << print_states(m_lts.data_index, todo) << std::endl;
+        mCRL2log(log::log_level_t::trace) << "--- iteration " << iteration_count << " ---" << std::endl;
+        mCRL2log(log::log_level_t::trace) << "todo = " << print_states(m_lts.data_index, todo) << std::endl;
 
         std::tie(visited, todo, potential_deadlocks) = step(visited, todo, true, m_options.detect_deadlocks);
 
-        mCRL2log(log::verbose) << "explored " << std::setw(12) << print_size(union_(visited, todo)) << " states after "
+        mCRL2log(log::log_level_t::verbose) << "explored " << std::setw(12) << print_size(union_(visited, todo)) << " states after "
                                << std::setw(3) << iteration_count << " iterations (time = " << std::setprecision(2)
                                << std::fixed << loop_start.seconds() << "s)" << std::endl;
         if (m_options.detect_deadlocks)
         {
           deadlocks = union_(deadlocks, potential_deadlocks);
-          mCRL2log(log::verbose) << "found " << std::setw(12) << print_size(deadlocks) << " deadlocks" << std::endl;
+          mCRL2log(log::log_level_t::verbose) << "found " << std::setw(12) << print_size(deadlocks) << " deadlocks" << std::endl;
         }
 
         sylvan::sylvan_stats_report(stderr);
@@ -310,41 +539,48 @@ class lpsreach_algorithm
 
       elapsed_seconds = std::chrono::steady_clock::now() - start;
       std::cout << "number of states = " << print_size(visited) << " (time = " << std::setprecision(2) << std::fixed << elapsed_seconds.count() << "s)" << std::endl;
-      mCRL2log(log::verbose) << "used variable order = " << core::detail::print_list(m_variable_order) << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "used variable order = " << core::detail::print_list(m_variable_order) << std::endl;
 
       double total_time = 0.0;
       for (std::size_t i = 0; i < R.size(); i++)
       {
-        mCRL2log(log::verbose) << "group " << std::setw(4) << i << " contains " << std::setw(10) << print_size(R[i].L) << " transitions (learn time = "
+        mCRL2log(log::log_level_t::verbose) << "group " << std::setw(4) << i << " contains " << std::setw(10) << print_size(R[i].L) << " transitions (learn time = "
                                << std::setw(5) << std::setprecision(2) << std::fixed << R[i].learn_time << "s with " << std::setw(9) << R[i].learn_calls 
                                << " calls, cached " << print_size(R[i].Ldomain) << " values" << ")" << std::endl;
 
         total_time += R[i].learn_time;
       }
-      mCRL2log(log::verbose) << "learning transitions took " << total_time << "s" << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "learning transitions took " << total_time << "s" << std::endl;
 
       std::size_t i = 0;
       for (const auto& param : m_lts.process_parameters)
       {
         auto& table = m_lts.data_index[i];
 
-        mCRL2log(log::verbose) << "Parameter " << i << " (" << param << ")" << " has " << table.size() << " values."<< std::endl;
+        mCRL2log(log::log_level_t::verbose) << "Parameter " << i << " (" << param << ")" << " has " << table.size() << " values."<< std::endl;
         for (const auto& data : table)
         {
-          mCRL2log(log::debug) << table.index(data) << ": " << data << std::endl;
+          mCRL2log(log::log_level_t::debug) << table.index(data) << ": " << data << std::endl;
         }
 
         ++i;
       }
 
-      mCRL2log(log::verbose) << "There are " << m_lts.action_index.size() << " action labels" << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "There are " << m_lts.action_index.size() << " action labels" << std::endl;
       for (const auto& action : m_lts.action_index)
       {
-          mCRL2log(log::debug) << m_lts.action_index.index(action) << ": " << action << std::endl;
+          mCRL2log(log::log_level_t::debug) << m_lts.action_index.index(action) << ": " << action << std::endl;
       }
 
       m_lts.states = visited;
+      m_deadlocks = deadlocks;
       return visited;
+    }
+
+    /// \returns With --deadlock, the reachable states without successors (after run()).
+    const ldd& deadlocks() const
+    {
+      return m_deadlocks;
     }
 
     const std::vector<boost::dynamic_bitset<>>& read_write_patterns() const
@@ -362,7 +598,7 @@ class lpsreach_algorithm
       return m_lts.data_index;
     }
 
-    utilities::indexed_set<lps::multi_action>& action_index()
+    atermpp::indexed_set<lps::multi_action, utilities::detail::GlobalThreadSafe>& action_index()
     {
       return m_lts.action_index;
     }

@@ -20,8 +20,8 @@ using namespace mcrl2::pbes_system;
 
 BOOST_AUTO_TEST_CASE(test_defaults)
 {
-  const pbessolvesymbolic_settings settings = parse_solve_symbolic_args("", data::jitty_prover);
-  BOOST_CHECK(settings.reach.rewrite_strategy == data::jitty_prover);
+  const pbessolvesymbolic_settings settings = parse_solve_symbolic_args("", data::rewrite_strategy::jitty_prover);
+  BOOST_CHECK(settings.reach.rewrite_strategy == data::rewrite_strategy::jitty_prover);
   BOOST_CHECK(settings.reach.one_point_rule_rewrite);
   BOOST_CHECK(settings.reach.remove_unused_rewrite_rules);
   BOOST_CHECK(settings.reach.detect_deadlocks);
@@ -36,12 +36,12 @@ BOOST_AUTO_TEST_CASE(test_defaults)
 
 BOOST_AUTO_TEST_CASE(test_rewriter_default_and_override)
 {
-  const pbessolvesymbolic_settings default_settings = parse_solve_symbolic_args("--cached", data::jitty_prover);
-  BOOST_CHECK(default_settings.reach.rewrite_strategy == data::jitty_prover);
+  const pbessolvesymbolic_settings default_settings = parse_solve_symbolic_args("--cached", data::rewrite_strategy::jitty_prover);
+  BOOST_CHECK(default_settings.reach.rewrite_strategy == data::rewrite_strategy::jitty_prover);
 
   const pbessolvesymbolic_settings explicit_settings
-    = parse_solve_symbolic_args("-rjitty --cached", data::jitty_prover);
-  BOOST_CHECK(explicit_settings.reach.rewrite_strategy == data::jitty);
+    = parse_solve_symbolic_args("-rjitty --cached", data::rewrite_strategy::jitty_prover);
+  BOOST_CHECK(explicit_settings.reach.rewrite_strategy == data::rewrite_strategy::jitty);
 }
 
 BOOST_AUTO_TEST_CASE(test_reachability_options)
@@ -49,8 +49,8 @@ BOOST_AUTO_TEST_CASE(test_reachability_options)
   const pbessolvesymbolic_settings settings = parse_solve_symbolic_args(
     "-rjittyp --max-iterations=10 --solve-strategy=3 --cached --chaining --saturation --groups=used "
     "--reorder=weighted --split-conditions --reset",
-    data::jitty);
-  BOOST_CHECK(settings.reach.rewrite_strategy == data::jitty_prover);
+    data::rewrite_strategy::jitty);
+  BOOST_CHECK(settings.reach.rewrite_strategy == data::rewrite_strategy::jitty_prover);
   BOOST_CHECK_EQUAL(settings.reach.max_iterations, 10u);
   BOOST_CHECK_EQUAL(settings.reach.solve_strategy, 3u);
   BOOST_CHECK(settings.reach.cached);
@@ -64,16 +64,16 @@ BOOST_AUTO_TEST_CASE(test_reachability_options)
 
 BOOST_AUTO_TEST_CASE(test_check_strategy_implies_compute_strategy)
 {
-  const pbessolvesymbolic_settings settings = parse_solve_symbolic_args("--check-strategy", data::jitty);
+  const pbessolvesymbolic_settings settings = parse_solve_symbolic_args("--check-strategy", data::rewrite_strategy::jitty);
   BOOST_CHECK(settings.reach.check_strategy);
   BOOST_CHECK(settings.reach.compute_strategy);
 
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--check-strategy --groups=used", data::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--check-strategy --groups=used", data::rewrite_strategy::jitty), mcrl2::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(test_total_disables_deadlock_detection)
 {
-  const pbessolvesymbolic_settings settings = parse_solve_symbolic_args("--total", data::jitty);
+  const pbessolvesymbolic_settings settings = parse_solve_symbolic_args("--total", data::rewrite_strategy::jitty);
   BOOST_CHECK(settings.reach.make_total);
   BOOST_CHECK(!settings.reach.detect_deadlocks);
 }
@@ -82,7 +82,7 @@ BOOST_AUTO_TEST_CASE(test_runtime_options)
 {
   const pbessolvesymbolic_settings settings = parse_solve_symbolic_args(
     "--threads=4 --memory-limit=8 --lace-dqsize=1024 --lace-stacksize=2 --initial-ratio=32 --table-ratio=8",
-    data::jitty);
+    data::rewrite_strategy::jitty);
   BOOST_REQUIRE(settings.runtime.threads.has_value());
   BOOST_CHECK_EQUAL(*settings.runtime.threads, 4u);
   BOOST_CHECK_EQUAL(settings.reach.max_workers, 4u);
@@ -95,30 +95,30 @@ BOOST_AUTO_TEST_CASE(test_runtime_options)
 
 BOOST_AUTO_TEST_CASE(test_child_only_options_are_rejected)
 {
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--file=example.lps", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--evidence-file=evidence.lps", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-out=graph.bin", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-symbolic", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-complete", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--info", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--naive-counter-example-instantiation", data::jitty),
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--file=example.lps", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--evidence-file=evidence.lps", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-out=graph.bin", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-symbolic", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--structure-graph-complete", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--info", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--naive-counter-example-instantiation", data::rewrite_strategy::jitty),
     mcrl2::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(test_log_options_are_rejected)
 {
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("-v", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--quiet", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--log-level=trace", data::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("-v", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--quiet", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--log-level=trace", data::rewrite_strategy::jitty), mcrl2::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(test_invalid_input_is_rejected)
 {
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--bogus", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("example.pbes", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--solve-strategy=9", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--initial-ratio=3", data::jitty), mcrl2::runtime_error);
-  BOOST_CHECK_THROW(parse_solve_symbolic_args("--version", data::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--bogus", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("example.pbes", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--solve-strategy=9", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--initial-ratio=3", data::rewrite_strategy::jitty), mcrl2::runtime_error);
+  BOOST_CHECK_THROW(parse_solve_symbolic_args("--version", data::rewrite_strategy::jitty), mcrl2::runtime_error);
 }
 
 #else

@@ -80,6 +80,45 @@ make_apply_traverser()
   return apply_traverser<Traverser>();
 }
 
+/// \brief Allows a traverser to terminate early.
+/// \details This traverser wrapper adds the option to stop a term traversal early
+/// by setting an additional class variable "terminate_now" to true. In that case
+/// the remainder of a term is not traversed anymore. 
+
+template <class Derived, bool always_do_enter=false, bool always_do_leave=false>
+struct add_early_termination: public Derived
+{
+  bool terminate_now=false;
+
+  template <class T>
+  void enter(const T& x)
+  {
+    if (always_do_enter || !terminate_now) 
+    {
+       static_cast<Derived&>(*this).enter(x);
+    }
+  }
+
+  template <class T>
+  void apply(const T& x)
+  {
+    if (!terminate_now) 
+    {
+       static_cast<Derived&>(*this).apply(x);
+    }
+  }
+
+  template <class T>
+  void leave(const T& x)
+  {
+    if (always_do_leave || !terminate_now) 
+    {
+       static_cast<Derived&>(*this).leave(x);
+    }
+  }
+};
+
+
 } // namespace mcrl2::core
 
 #endif // MCRL2_CORE_TRAVERSER_H

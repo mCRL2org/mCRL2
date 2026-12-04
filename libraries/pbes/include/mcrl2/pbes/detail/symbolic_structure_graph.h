@@ -193,7 +193,7 @@ public:
       const bool conjunctive = m_is_conjunctive.at(x.name());
       const index_type index = builder.insert_variable(x, x, rank_it->second);
       // Decorations encode equation ownership until expansion refines them.
-      builder.vertex(index).decoration = conjunctive ? structure_graph::d_conjunction : structure_graph::d_disjunction;
+      builder.vertex(index).decoration = conjunctive ? structure_graph::decoration_type::d_conjunction : structure_graph::decoration_type::d_disjunction;
       m_formulae.push_back(x);
       m_vertex_index.emplace(vertex_cube, index);
       if (expand)
@@ -243,17 +243,17 @@ public:
       // Match explicit RHS decorations.
       if (target_cubes.empty())
       {
-        builder.vertex(source_index).decoration = conjunctive ? structure_graph::d_true : structure_graph::d_false;
+        builder.vertex(source_index).decoration = conjunctive ? structure_graph::decoration_type::d_true : structure_graph::decoration_type::d_false;
         continue;
       }
       else if (target_cubes.size() == 1)
       {
-        builder.vertex(source_index).decoration = structure_graph::d_none;
+        builder.vertex(source_index).decoration = structure_graph::decoration_type::d_none;
       }
       else
       {
         builder.vertex(source_index).decoration
-          = conjunctive ? structure_graph::d_conjunction : structure_graph::d_disjunction;
+          = conjunctive ? structure_graph::decoration_type::d_conjunction : structure_graph::decoration_type::d_disjunction;
       }
 
       for (const std::vector<std::uint32_t>& target: target_cubes)

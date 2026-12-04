@@ -1,4 +1,4 @@
-// Author(s): Maurice Laveaux.
+// Author(s): Jeroen Keiren, Maurice Laveaux.
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -174,8 +174,10 @@ void aterm_pool::created_term(mcrl2::utilities::shared_mutex& shared_mutex, long
     {
       if (count_until_check>=10000)
       {
-        // Regularly perform garbage collection in accordance with the growing size of the data structures
-        if (m_count_until_collection.fetch_sub(count_until_check, std::memory_order_relaxed)<=0)
+        // Regularly perform garbage collection in accordance with the growing size of the data structures. Terms
+        // created while garbage collection is paused do not count towards the next collection.
+        if (m_garbage_collection_pauses.load(std::memory_order_relaxed) == 0
+            && m_count_until_collection.fetch_sub(count_until_check, std::memory_order_relaxed) <= 0)
         {
           collect_impl(shared_mutex);
         }
@@ -262,7 +264,7 @@ void aterm_pool::collect_impl(mcrl2::utilities::shared_mutex& shared_mutex)
       auto sweep_duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - timestamp).count();
 
       // Print the relevant information.
-      mCRL2log(mcrl2::log::info) << "g_term_pool(): Garbage collected " << old_size - size() << " terms, " << size() << " terms remaining in "
+      mCRL2log(mcrl2::log::log_level_t::info) << "g_term_pool(): Garbage collected " << old_size - size() << " terms, " << size() << " terms remaining in "
         << mark_duration + sweep_duration << " ms (marking " << mark_duration << " ms + sweep " << sweep_duration << " ms).\n";
     }
 
@@ -431,7 +433,7 @@ void aterm_pool::resize_if_needed(mcrl2::utilities::shared_mutex& mutex)
     // Only print if a resize actually took place.
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - timestamp).count();
 
-    mCRL2log(mcrl2::log::info) << "aterm_pool: Resized hash tables from " << old_capacity << " to " << capacity() << " capacity in "
+    mCRL2log(mcrl2::log::log_level_t::info) << "aterm_pool: Resized hash tables from " << old_capacity << " to " << capacity() << " capacity in "
                                << duration << " ms.\n";
   }
 }

@@ -58,6 +58,7 @@ var m:Nat;
 eqn  ==(@cReal(x, p), @cReal(y, q))  =  ==(*(x, @cInt(Pos2Nat(q))), *(y, @cInt(Pos2Nat(p))));
      <(@cReal(x, p), @cReal(y, q))  =  <(*(x, @cInt(Pos2Nat(q))), *(y, @cInt(Pos2Nat(p))));
      <=(@cReal(x, p), @cReal(y, q))  =  <=(*(x, @cInt(Pos2Nat(q))), *(y, @cInt(Pos2Nat(p))));
+     less_total(r,s) = <(r,s);
      Int2Real(x)  =  @cReal(x, @c1);
      Nat2Real(n)  =  @cReal(@cInt(n), @c1);
      Pos2Real(p)  =  @cReal(@cInt(Pos2Nat(p)), @c1);
@@ -91,4 +92,4 @@ eqn  ==(@cReal(x, p), @cReal(y, q))  =  ==(*(x, @cInt(Pos2Nat(q))), *(y, @cInt(P
 % OLD     @redfracwhr(n, x, Pos2Nat(q))  =  @redfrachlp(@redfrac(@cInt(n), @cInt(Pos2Nat(q))), x);
      @equals_zero(m) -> @redfracwhr(n, x, m)  =  @cReal(x, @c1);
      @not_equals_zero(m) -> @redfracwhr(n, x, m)  =  @redfrachlp(@redfrac(@cInt(n), @cInt(m)), x);
-     @redfrachlp(@cReal(x, p), y)  =  @cReal(+(@cInt(Pos2Nat(p)), *(y, x)), Int2Pos(x));
+     <(@cInt(@c0), x) ->@redfrachlp(@cReal(x, p), y)  =  @cReal(+(@cInt(Pos2Nat(p)), *(y, x)), Int2Pos(x));

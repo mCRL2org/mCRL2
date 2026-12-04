@@ -12,7 +12,6 @@
 
 #ifndef MCRL2_UTILITIES_DETAIL_INDEXED_SET_H
 #define MCRL2_UTILITIES_DETAIL_INDEXED_SET_H
-#pragma once
 
 #include "mcrl2/utilities/indexed_set.h"    // necessary for header test. 
 
@@ -230,6 +229,14 @@ inline const Key& INDEXED_SET::at(std::size_t index) const
     throw std::out_of_range("indexed_set: index too large: " + std::to_string(index) + " > " + std::to_string(m_next_index) + ".");
   }
 
+  return m_keys[index];
+}
+
+INDEXED_SET_TEMPLATE
+inline const Key& INDEXED_SET::at(std::size_t index, std::size_t thread_index) const
+{
+  shared_guard guard(m_shared_mutexes[thread_index]);
+  assert(index < m_next_index);
   return m_keys[index];
 }
 

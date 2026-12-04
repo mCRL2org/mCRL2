@@ -298,7 +298,7 @@ class lazy_symbolic_refinement_graph : public refinement_graph
     v.m_formula = decode(cube);
     const auto& pvi = atermpp::down_cast<propositional_variable_instantiation>(v.m_formula);
     v.rank = m_rank.at(pvi.name());
-    v.decoration = structure_graph::d_none;
+    v.decoration = structure_graph::decoration_type::d_none;
 
     m_cube_to_index.emplace(cube, index);
     return index;
@@ -333,15 +333,15 @@ class lazy_symbolic_refinement_graph : public refinement_graph
 
     if (target_cubes.empty())
     {
-      v.decoration = conjunctive ? structure_graph::d_true : structure_graph::d_false;
+      v.decoration = conjunctive ? structure_graph::decoration_type::d_true : structure_graph::decoration_type::d_false;
     }
     else if (target_cubes.size() == 1)
     {
-      v.decoration = structure_graph::d_none;
+      v.decoration = structure_graph::decoration_type::d_none;
     }
     else
     {
-      v.decoration = conjunctive ? structure_graph::d_conjunction : structure_graph::d_disjunction;
+      v.decoration = conjunctive ? structure_graph::decoration_type::d_conjunction : structure_graph::decoration_type::d_disjunction;
     }
 
     if (source_is_winning_owner && m_solution.strategy[m_winner].has_value())

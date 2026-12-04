@@ -228,6 +228,42 @@ void test_unbounded_domain()
   BOOST_CHECK(unbounded == expected_unbounded);
 }
 
+void test_parameterless_initial_equation()
+{
+  const std::string spec =
+    "pbes nu X = Z(0, true);                            \n"
+    "nu Z(n: Nat, b: Bool) =                            \n"
+    "  (val(n < 3 && b)) => Z(n + 1, b);                \n"
+    "init X;                                            \n";
+
+  const std::map<std::string, std::set<std::string>> expected =
+    {
+      { "(Z, n)", { "0", "1", "2", "3" } },
+      { "(Z, b)", { "true" } }
+    };
+  const auto actual = domains(compute_domains(spec));
+  check_domains(actual, expected, "test_parameterless_initial_equation");
+}
+
+void test_parameterless_intermediate_equation()
+{
+  const std::string spec =
+    "pbes nu X = X1;                                    \n"
+    "nu X1 = Y;                                         \n"
+    "nu Y = Z(0, true);                                 \n"
+    "nu Z(n: Nat, b: Bool) =                            \n"
+    "  (val(n < 3 && b)) => Z(n + 1, b);                \n"
+    "init X;                                            \n";
+
+  const std::map<std::string, std::set<std::string>> expected =
+    {
+      { "(Z, n)", { "0", "1", "2", "3" } },
+      { "(Z, b)", { "true" } }
+    };
+  const auto actual = domains(compute_domains(spec));
+  check_domains(actual, expected, "test_parameterless_intermediate_equation");
+}
+
 BOOST_AUTO_TEST_CASE(test_pbesparvalues)
 {
   test_guarded_chain();
@@ -235,4 +271,6 @@ BOOST_AUTO_TEST_CASE(test_pbesparvalues)
   test_unreachable_equations();
   test_partial_finite_domain();
   test_unbounded_domain();
+  test_parameterless_initial_equation();
+  test_parameterless_intermediate_equation();
 }

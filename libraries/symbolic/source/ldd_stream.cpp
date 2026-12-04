@@ -12,6 +12,7 @@
 #include "mcrl2/symbolic/ldd_stream.h"
 
 #include "mcrl2/utilities/exception.h"
+#include "mcrl2/utilities/logger.h"
 
 #include <stack>
 #include <optional>
@@ -100,7 +101,13 @@ private:
 
 /// \brief The magic value for a binary LDD format stream.
 static constexpr std::uint16_t BLF_MAGIC = 0x8baf;
-static constexpr std::uint16_t BLF_VERSION = 0x8306;
+
+/// \brief The version of the binary LDD format.
+/// \details History:
+///
+/// 22 March 2022    : version 0x8306 (initial version)
+///  8 November 2026 : version changed to 0x8307 (store whether a node is a copy node)
+static constexpr std::uint16_t BLF_VERSION = 0x8307;
 
 binary_ldd_ostream::binary_ldd_ostream(std::shared_ptr<mcrl2::utilities::obitstream> stream)
   : m_stream(stream)
@@ -130,9 +137,14 @@ void binary_ldd_ostream::put(const ldd& U)
     const auto& [index, inserted] = m_nodes.insert(*it);
     if (inserted)
     {
-      // New LDD that must be written to stream.
+      // New LDD that must be written to stream. A copy node has no value.
+      const bool is_copy = sylvan::lddmc_iscopy(it->get()) != 0;
       m_stream->write_bits(0, 1);
-      m_stream->write_integer(it->value());
+      m_stream->write_bits(is_copy ? 1 : 0, 1);
+      if (!is_copy)
+      {
+        m_stream->write_integer(it->value());
+      }
       m_stream->write_bits(m_nodes.index(it->down()), ldd_index_width());
       m_stream->write_bits(m_nodes.index(it->right()), ldd_index_width());
     }
@@ -191,14 +203,16 @@ ldd binary_ldd_istream::get()
     }
     else
     {
-      std::size_t value = m_stream->read_integer();
+      const bool is_copy = m_stream->read_bits(1) != 0;
+      std::size_t value = is_copy ? 0 : m_stream->read_integer();
       std::size_t down_index = m_stream->read_bits(ldd_index_width(true));
       std::size_t right_index = m_stream->read_bits(ldd_index_width(true));
 
       ldd down = m_nodes[down_index];
       ldd right = m_nodes[right_index];
 
-      ldd result = ldd(sylvan::lddmc_makenode(value, down.get(), right.get()));
+      ldd result = is_copy ? ldd(sylvan::lddmc_make_copynode(down.get(), right.get()))
+                           : ldd(sylvan::lddmc_makenode(value, down.get(), right.get()));
       m_nodes.emplace_back(result);
     }
   }

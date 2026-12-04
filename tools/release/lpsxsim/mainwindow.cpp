@@ -20,7 +20,7 @@
 MainWindow::MainWindow(QThread *atermThread, mcrl2::data::rewrite_strategy strategy, bool do_not_use_dummies)
   : m_atermThread(atermThread),
     m_strategy(strategy),
-    m_simulation(nullptr),
+    
     m_animationTimer(new QTimer(this)),
     m_do_not_use_dummies(do_not_use_dummies),
     m_fileDialog("", this)
@@ -79,10 +79,20 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 MainWindow::~MainWindow()
 {
+  if (m_newSimulation && m_newSimulation != m_simulation)
+  {
+    m_newSimulation->deleteLater();
+  }
+
   if (m_simulation)
   {
     m_simulation->deleteLater();
   }
+
+  // Stop the aterm worker thread before the program exits.
+  m_atermThread->quit();
+  m_atermThread->wait();
+  delete m_atermThread;
 }
 
 static

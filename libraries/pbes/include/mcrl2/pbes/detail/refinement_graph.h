@@ -50,7 +50,7 @@ struct refinement_vertex
   using decoration_type = structure_graph::decoration_type;
 
   pbes_expression m_formula;
-  decoration_type decoration = structure_graph::d_none;
+  decoration_type decoration = structure_graph::decoration_type::d_none;
   std::size_t rank = data::undefined_index();
   index_type strategy = undefined_vertex();
   std::vector<index_type> successors;

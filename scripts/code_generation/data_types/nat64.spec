@@ -128,13 +128,13 @@ var  b:Bool;
 
 eqn  @c0 = @most_significant_digitNat(@zero_word);
      @equals_zero(@most_significant_digitNat(w)) = @equals_zero_word(w);
-     @equals_zero(@concat_digit(n,w)) = false;
+     @equals_zero(@concat_digit(n,w)) = &&(@equals_zero_word(w),@equals_zero(n));
      @equals_zero(@succ_nat(n)) = false;
      @not_equals_zero(@most_significant_digitNat(w)) = @not_equals_zero_word(w);
-     @not_equals_zero(@concat_digit(n,w)) = true;
+     @not_equals_zero(@concat_digit(n,w)) = ||(@not_equals_zero_word(w),@not_equals_zero(n));
      @not_equals_zero(@succ_nat(n)) = true;
      @equals_one(@most_significant_digitNat(w)) = @equals_one_word(w);
-     @equals_one(@concat_digit(n,w)) = false;
+     @equals_one(@concat_digit(n,w)) = &&(@equals_one_word(w),@equals_zero(n));
      @succ_nat(@most_significant_digitNat(w)) = if(@equals_max_word(w),
                                                     @concat_digit(@most_significant_digitNat(@one_word),@zero_word),
                                                     @most_significant_digitNat(@succ_word(w)));
@@ -145,14 +145,14 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
      succ(@most_significant_digitNat(w)) = if(@equals_max_word(w),
                                                     @concat_digit(@most_significant_digit(@one_word),@zero_word),
                                                     @most_significant_digit(@succ_word(w)));
-     succ(@concat_digit(n,w)) = if(@equals_max_word(w),
-                                           @concat_digit(succ(n),@zero_word),
-                                           @concat_digit(Nat2Pos(n),@succ_word(w)));
+     (@not_equals_zero(n)) -> succ(@concat_digit(n,w)) = if(@equals_max_word(w),
+                                                                 @concat_digit(succ(n),@zero_word),
+                                                                 @concat_digit(Nat2Pos(n),@succ_word(w)));
  
 % The rules for comparison operators in conjunction with @succ_nat are required in enumerations. 
      ==(@most_significant_digitNat(w1), @most_significant_digitNat(w2)) = @equal(w1,w2);
-     ==(@concat_digit(n,w1), @most_significant_digitNat(w2)) = false;
-     ==(@most_significant_digitNat(w1),@concat_digit(n,w2)) = false;
+     ==(@concat_digit(n,w1), @most_significant_digitNat(w2)) = &&(@equals_zero(n),@equal(w1,w2));
+     ==(@most_significant_digitNat(w1),@concat_digit(n,w2)) = &&(@equals_zero(n),@equal(w1,w2));
      ==(@concat_digit(n1,w1), @concat_digit(n2,w2)) = &&(@equal(w1,w2), ==(n1,n2));
      (@equals_zero(n2)) -> ==(@succ_nat(n1),n2) = false;
      (@not_equals_zero(n2)) -> ==(@succ_nat(n1),n2) = ==(n1,@natpred(n2));
@@ -160,33 +160,34 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
      (@not_equals_zero(n1)) -> ==(n1, @succ_nat(n2)) = ==(@natpred(n1),n2);
  
      <(@most_significant_digitNat(w1), @most_significant_digitNat(w2)) = @less(w1,w2);
-     <(@concat_digit(n,w1), @most_significant_digitNat(w2)) = false;
-     <(@most_significant_digitNat(w1),@concat_digit(n,w2)) = true;
+     <(@concat_digit(n,w1), @most_significant_digitNat(w2)) = &&(@equals_zero(n),@less(w1,w2));
+     <(@most_significant_digitNat(w1),@concat_digit(n,w2)) = ||(@not_equals_zero(n),@less(w1,w2));
      <(@concat_digit(n1,w1), @concat_digit(n2,w2)) = if(@less(w1,w2),<=(n1,n2),<(n1,n2));
      <(@succ_nat(n1),n2) = &&(<(@most_significant_digitNat(@one_word),n2),<(n1,@natpred(n2)));
      <(n1, @succ_nat(n2)) = <=(n1,n2);
+     less_total(n,m) = <(n,m);
      @equals_zero_word(w1) ->  <(n,@most_significant_digitNat(w1)) = false;
  
      <=(@most_significant_digitNat(w1), @most_significant_digitNat(w2)) = @less_equal(w1,w2);
-     <=(@concat_digit(n,w1), @most_significant_digitNat(w2)) = false;
-     <=(@most_significant_digitNat(w1),@concat_digit(n,w2)) = true;
+     <=(@concat_digit(n,w1), @most_significant_digitNat(w2)) = &&(@equals_zero(n),@less_equal(w1,w2));
+     <=(@most_significant_digitNat(w1),@concat_digit(n,w2)) = ||(@not_equals_zero(n),@less_equal(w1,w2));
      <=(@concat_digit(n1,w1), @concat_digit(n2,w2)) = if(@less_equal(w1,w2),<=(n1,n2),<(n1,n2));
      <=(@succ_nat(n1),n2) = <(n1,n2);
      <=(n1, @succ_nat(n2)) = <=(@natpred(n1),n2);
      @equals_zero_word(w1) ->  <=(@most_significant_digitNat(w1), n) = true;
  
-     Pos2Nat(@most_significant_digit(w)) = @most_significant_digitNat(w);
+     !(@equals_zero_word(w)) -> Pos2Nat(@most_significant_digit(w)) = @most_significant_digitNat(w);
      Pos2Nat(@concat_digit(p,w)) = @concat_digit(Pos2Nat(p),w);
      Pos2Nat(@succ_pos(p)) = @succ_nat(Pos2Nat(p));
      Pos2Nat(succ(n)) = @succ_nat(n);
      @not_equals_zero_word(w) -> Nat2Pos(@most_significant_digitNat(w)) = @most_significant_digit(w);
-     Nat2Pos(@concat_digit(n,w)) = @concat_digit(Nat2Pos(n),w);
+     @not_equals_zero(n) -> Nat2Pos(@concat_digit(n,w)) = @concat_digit(Nat2Pos(n),w);
 % If important the 2 max functions below could be made more efficient by introducing a <=:Pos#Nat and <=:Nat#Pos.
      max(p, n) = if(<=(n,Pos2Nat(p)), p, Nat2Pos(n));
      max(n, p) = if(<=(n,Pos2Nat(p)), p, Nat2Pos(n));
      max(m,n) = if(<=(m,n),n,m);
      min(m,n) = if(<=(m,n),m,n);
-     pred(@most_significant_digit(w)) = @most_significant_digitNat(@pred_word(w));
+     !(@equals_zero_word(w)) -> pred(@most_significant_digit(w)) = @most_significant_digitNat(@pred_word(w));
      pred(@concat_digit(p,w)) = if(@equals_zero_word(w),
                                    @pred_whr(pred(p)),
                                    @concat_digit(Pos2Nat(p),@pred_word(w)));
@@ -195,11 +196,11 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                                     @concat_digit(predp,@max_word));
 
      +(p,n) = +(n,p);
-     +(@most_significant_digitNat(w1),@most_significant_digit(w2)) =
+     !(@equals_zero_word(w2)) -> +(@most_significant_digitNat(w1),@most_significant_digit(w2)) =
                                      if(@add_overflow_word(w1,w2),
                                               @concat_digit(@most_significant_digit(@one_word),@add_word(w1,w2)),
                                               @most_significant_digit(@add_word(w1,w2)));
-     +(@concat_digit(n1,w1),@most_significant_digit(w2)) = 
+     &&(@not_equals_zero(n1),!(@equals_zero_word(w2))) -> +(@concat_digit(n1,w1),@most_significant_digit(w2)) = 
                                      if(@add_overflow_word(w1,w2),
                                               @concat_digit(succ(n1),@add_word(w1,w2)),
                                               @concat_digit(Nat2Pos(n1),@add_word(w1,w2)));
@@ -261,7 +262,7 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
      @plus_nat(n1,n2) = +(n1,n2);
  
      @natpred(@most_significant_digitNat(w)) = if(@equals_zero_word(w), @most_significant_digitNat(@zero_word), @most_significant_digitNat(@pred_word(w)));
-     @natpred(@concat_digit(n,w)) = if(@equals_zero_word(w),
+     @not_equals_zero(n) -> @natpred(@concat_digit(n,w)) = if(@equals_zero_word(w),
                                        if(@equals_one(n),
                                                @most_significant_digitNat(@max_word),
                                                @concat_digit(@natpred(n),@max_word)),
@@ -272,12 +273,12 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
 
      @monus(@most_significant_digitNat(w1),@most_significant_digitNat(w2)) = @most_significant_digitNat(@monus_word(w1,w2));
 
-     @monus(@concat_digit(n1,w1),@most_significant_digitNat(w2)) = if(@less(w1,w2),
+     @not_equals_zero(n1) -> @monus(@concat_digit(n1,w1),@most_significant_digitNat(w2)) = if(@less(w1,w2),
                                                                       if(@equals_one(n1),
                                                                                @most_significant_digitNat(@minus_word(w1,w2)),
                                                                                @concat_digit(@natpred(n1),@minus_word(w1,w2))),
                                                                       @concat_digit(n1,@minus_word(w1,w2)));
-     @monus(@most_significant_digitNat(w1),@concat_digit(n2,w2)) = @most_significant_digitNat(@zero_word);
+     @not_equals_zero(n2) -> @monus(@most_significant_digitNat(w1),@concat_digit(n2,w2)) = @most_significant_digitNat(@zero_word);
      @monus(@concat_digit(n1,w1),@concat_digit(n2,w2)) = @monus_whr(n1,w1,n2,w2,@monus(n1,n2));
      @monus_whr(n1,w1,n2,w2,diff) = if(@less(w1,w2),
                                         if(@equals_zero(diff),
@@ -286,7 +287,9 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                                                         @most_significant_digitNat(@minus_word(w1,w2)),
                                                         @concat_digit(@natpred(diff),@minus_word(w1,w2)))),
                                         if(@equals_zero(diff),
-                                               @most_significant_digitNat(@minus_word(w1,w2)),
+                                               if(==(n1,n2),
+                                                        @most_significant_digitNat(@minus_word(w1,w2)),
+                                                        @most_significant_digitNat(@zero_word)),
                                                @concat_digit(diff,@minus_word(w1,w2))));
 
      *(@most_significant_digitNat(w1),@most_significant_digitNat(w2)) =
@@ -335,7 +338,7 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                                      @concat_digit(@div2(n),@shift_right(@is_odd(n),w)));
 
      @msd(@most_significant_digitNat(w)) = w;
-     @msd(@concat_digit(n,w)) = @msd(n);
+     @not_equals_zero(n) -> @msd(@concat_digit(n,w)) = @msd(n);
 
      exp(n,@most_significant_digitNat(w)) = @exp_aux3n(@rightmost_bit(w),n,w);
      exp(n,@concat_digit(n1,w1)) = @exp_aux4n(@rightmost_bit(w1),n,n1,w1);
@@ -384,14 +387,14 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                                 @exp_aux4p(@rightmost_bit(shift_w),*(p,p),shift_n1,shift_w));
  
 
-    div(@most_significant_digitNat(w1),@most_significant_digit(w2)) = @most_significant_digitNat(@div_word(w1,w2));
-    mod(@most_significant_digitNat(w1),@most_significant_digit(w2)) = @most_significant_digitNat(@mod_word(w1,w2));
+    !(@equals_zero_word(w2)) -> div(@most_significant_digitNat(w1),@most_significant_digit(w2)) = @most_significant_digitNat(@div_word(w1,w2));
+    !(@equals_zero_word(w2)) -> mod(@most_significant_digitNat(w1),@most_significant_digit(w2)) = @most_significant_digitNat(@mod_word(w1,w2));
 
     div(@most_significant_digitNat(w1),@concat_digit(p,w2)) = @most_significant_digitNat(@zero_word);
     mod(@most_significant_digitNat(w1),@concat_digit(p,w2)) = @most_significant_digitNat(w1);
 
 %    >(n,@most_significant_digitNat(@zero_word)) ->    Only checks the proper shape of a natural number.
-    div(@concat_digit(n,w1),@most_significant_digit(w2)) = @div_whr1(n,w1,w2,@divmod_aux(n,@most_significant_digit(w2)));
+    !(@equals_zero_word(w2)) -> div(@concat_digit(n,w1),@most_significant_digit(w2)) = @div_whr1(n,w1,w2,@divmod_aux(n,@most_significant_digit(w2)));
 
     @div_whr1(n,w1,w2,pair_) = 
                           if(<(n,@most_significant_digitNat(w2)),
@@ -411,7 +414,7 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                                                @most_significant_digit(w2)))));
 
 %    >(n,@most_significant_digitNat(@zero_word)) ->     Only checks the proper shape of a natural number.
-    mod(@concat_digit(n,w1),@most_significant_digit(w2)) = @most_significant_digitNat(@mod_doubleword(@msd(mod(n,@most_significant_digit(w2))),w1,w2));
+    !(@equals_zero_word(w2)) -> mod(@concat_digit(n,w1),@most_significant_digit(w2)) = @most_significant_digitNat(@mod_doubleword(@msd(mod(n,@most_significant_digit(w2))),w1,w2));
 
 %    >(n,@most_significant_digitNat(@zero_word)) ->     Only checks the proper shape of a natural number
     div(@concat_digit(n,w1),@concat_digit(p,w2)) =
@@ -438,14 +441,14 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                                              if(<(@most_significant_digitNat(@zero_word),m1),@concat_digit(m1,w1),@most_significant_digitNat(w1)),
                                              @concat_digit(p,w2)))));
 
-    @divmod_aux(@most_significant_digitNat(w1),@most_significant_digit(w2)) = 
+    !(@equals_zero_word(w2)) -> @divmod_aux(@most_significant_digitNat(w1),@most_significant_digit(w2)) = 
                                       @nnPair(@most_significant_digitNat(@div_word(w1,w2)),
                                               @most_significant_digitNat(@mod_word(w1,w2)));
 
     @divmod_aux(@most_significant_digitNat(w1),@concat_digit(p,w2)) = @nnPair(@most_significant_digitNat(@zero_word),@most_significant_digitNat(w1));
 
 %    >(n,@most_significant_digitNat(@zero_word)) ->    Only checks the proper shape of a natural number.
-    @divmod_aux(@concat_digit(n,w1),@most_significant_digit(w2)) = @divmod_aux_whr1(n,w1,w2,@divmod_aux(n,@most_significant_digit(w2)));
+    !(@equals_zero_word(w2)) -> @divmod_aux(@concat_digit(n,w1),@most_significant_digit(w2)) = @divmod_aux_whr1(n,w1,w2,@divmod_aux(n,@most_significant_digit(w2)));
     
     @divmod_aux_whr1(n,w1,w2,pair_) =
                           @nnPair(if(<(n,@most_significant_digitNat(w2)),
@@ -479,16 +482,16 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                          @nnPair(+(@concat_digit(@first(pair_),@zero_word),m1),
                                  @monus(m,*(@concat_digit(Pos2Nat(p),w2),m1)));
 
-    @div_bold(@most_significant_digitNat(w1),@most_significant_digit(w2)) = @div_word(w1,w2);
+    !(@equals_zero_word(w2)) -> @div_bold(@most_significant_digitNat(w1),@most_significant_digit(w2)) = @div_word(w1,w2);
 
     @div_bold(@most_significant_digitNat(w1),@concat_digit(p,w2)) = @zero_word;
 
-    @div_bold(@concat_digit(@most_significant_digitNat(w1),w2),@most_significant_digit(w3)) = @div_doubleword(w1,w2,w3);
+    !(@equals_zero_word(w3)) -> @div_bold(@concat_digit(@most_significant_digitNat(w1),w2),@most_significant_digit(w3)) = @div_doubleword(w1,w2,w3);
 
-    @div_bold(@concat_digit(@most_significant_digitNat(w),w1),@concat_digit(@most_significant_digit(w2),w3)) =
+    !(@equals_zero_word(w2)) -> @div_bold(@concat_digit(@most_significant_digitNat(w),w1),@concat_digit(@most_significant_digit(w2),w3)) =
                                                @div_double_doubleword(w,w1,w2,w3);
 
-    @div_bold(@concat_digit(@concat_digit(@most_significant_digitNat(w),w1),w2),@concat_digit(@most_significant_digit(w3),w4)) =
+    !(@equals_zero_word(w3)) -> @div_bold(@concat_digit(@concat_digit(@most_significant_digitNat(w),w1),w2),@concat_digit(@most_significant_digit(w3),w4)) =
                                                @div_triple_doubleword(w,w1,w2,w3,w4);
 
 %    >(n,@most_significant_digitNat(@zero_word)) ->   Only checks if term has proper shape, which must always be the case. 
@@ -535,7 +538,7 @@ eqn  @c0 = @most_significant_digitNat(@zero_word);
                                     @swap_zero(n2, +(m1, @swap_zero(n2, m2))))),
                             if(@equals_zero(n2), 
                                  if(@equals_zero(m2),
-                                      n1,
+                                      m1,
                                       @swap_zero(n1, +(@swap_zero(n1,m1), m2))),
                                  @swap_zero(+(n1, n2), +(@swap_zero(n1,m1),@swap_zero(n2,m2)))));
 

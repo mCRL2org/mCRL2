@@ -25,6 +25,7 @@
 #ifndef SYLVAN_LDD_HPP
 #define SYLVAN_LDD_HPP
 
+#include <atomic>
 #include <cstdint>
 #include <sstream>
 #include <string>
@@ -63,7 +64,7 @@ namespace sylvan::ldds
 namespace detail
 {
 
-typedef struct __attribute__((packed)) mddnode
+typedef struct mddnode
 {
   uint64_t a, b;
 } * mddnode_t; // 16 bytes
@@ -144,6 +145,11 @@ class ldd_iterator: public boost::iterator_facade<ldd_iterator, const std::uint3
 // of an LDD node is the number of "down" edges to leaf 1. All maximal paths
 // from an LDD node have the same depth.
 
+// Every ldd object protects its value from garbage collection by registering itself in Sylvan's global protection
+// table (lddmc_protect), and unregisters itself when it is destroyed. Both update a control word that all threads
+// share, so code that creates many ldd objects on many Lace workers at once contends on that word (seen on a
+// 4-socket machine as the most contended cache line). In hot parallel code, use raw MDD values on the refs stack of
+// the worker (lddmc_refs_push and lddmc_refs_pop, which are local to the worker) instead.
 class ldd
 {
   friend class Sylvan;
@@ -197,6 +203,21 @@ class ldd
     MDD get() const
     {
       return mdd;
+    }
+
+    /// \brief Sets the value to desired if it is expected, atomically, for an ldd that several threads update.
+    /// \returns Whether the value was replaced. The caller keeps desired protected until this call returns.
+    bool compare_exchange(MDD expected, MDD desired)
+    {
+      return std::atomic_ref<MDD>(mdd).compare_exchange_strong(expected, desired, std::memory_order_acq_rel, std::memory_order_acquire);
+    }
+
+    /// \brief The value, read atomically (acquire), for an ldd that other threads update with compare_exchange: the
+    /// reader then also sees what the writer did before it (for example, a relation updated before its domain).
+    MDD load() const
+    {
+      // std::atomic_ref<const T> is only available from C++26, and an atomic load does not modify the value.
+      return std::atomic_ref<MDD>(const_cast<MDD&>(mdd)).load(std::memory_order_acquire);
     }
 
     // the value

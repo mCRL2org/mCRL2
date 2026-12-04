@@ -101,8 +101,11 @@ class pbesinst_structure_graph_algorithm: public pbesinst_lazy_algorithm
 
     std::optional<std::string> status_message(std::size_t equation_count) override
     {
-      if (equation_count > 0 && equation_count % 1000 == 0)
+      static time_t log_time = 0;
+      time_t local_time;
+      if (std::time(&local_time)>log_time)
       {
+        log_time=local_time;
         std::ostringstream out;
         out << "Generated " << equation_count << " BES equations (" << std::fixed << std::setprecision(2) <<
           ((100.0 * static_cast<double>(equation_count)) / static_cast<double>(m_graph_builder.extent())) << "% explored)" << std::endl;

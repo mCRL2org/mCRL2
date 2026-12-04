@@ -23,13 +23,13 @@ namespace mcrl2::data
 inline void add_rewriter_options(mcrl2::utilities::interface_description& desc, bool suppress_jittyp = false)
 {
   mcrl2::utilities::interface_description::enum_argument<rewrite_strategy> rewriter_option("NAME");
-  rewriter_option.add_value(jitty, true);
+  rewriter_option.add_value(rewrite_strategy::jitty, true);
 #ifdef MCRL2_ENABLE_JITTYC
-  rewriter_option.add_value(jitty_compiling);
+  rewriter_option.add_value(rewrite_strategy::jitty_compiling);
 #endif
   if (!suppress_jittyp)
   {
-    rewriter_option.add_value(jitty_prover);
+    rewriter_option.add_value(rewrite_strategy::jitty_prover);
   }
 
   desc.add_option("rewriter", rewriter_option, "use rewrite strategy NAME:", 'r');
@@ -66,7 +66,7 @@ class rewriter_tool: public Tool
 {
   protected:
     /// The data rewriter strategy
-    data::rewrite_strategy m_rewrite_strategy = mcrl2::data::jitty;
+    data::rewrite_strategy m_rewrite_strategy = mcrl2::data::rewrite_strategy::jitty;
     /// The limit on the number of rewriting steps in quantifiers. By default 10;
     std::size_t m_qlimit=10;
 

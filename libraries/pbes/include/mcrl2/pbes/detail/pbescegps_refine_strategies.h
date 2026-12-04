@@ -108,7 +108,7 @@ private:
     if (!m_first_mismatch_equation)
     {
       m_first_mismatch_equation = equation_name;
-      mCRL2log(log::debug) << "First refinement mismatch in equation: " << *m_first_mismatch_equation << std::endl;
+      mCRL2log(log::log_level_t::debug) << "First refinement mismatch in equation: " << *m_first_mismatch_equation << std::endl;
     }
   }
 
@@ -300,29 +300,29 @@ private:
         if (auto it = g_values.find(param); it != g_values.end())
         {
           sigma[param] = it->second;
-          mCRL2log(log::debug) << "sigma[" << param << "] = " << it->second << " (regular)" << std::endl;
+          mCRL2log(log::log_level_t::debug) << "sigma[" << param << "] = " << it->second << " (regular)" << std::endl;
         }
         else if (auto it = g_prime_values.find(param); it != g_prime_values.end())
         {
           sigma[param] = it->second;
-          mCRL2log(log::trace) << "sigma[" << param << "] = " << it->second << " (matching)" << std::endl;
+          mCRL2log(log::log_level_t::trace) << "sigma[" << param << "] = " << it->second << " (matching)" << std::endl;
         }
       }
     }
 
     simplify_data_rewriter<data::rewriter> pbes_rewriter(*m_datar);
     pbes_expression instantiated_formula = pbes_rewrite(equation_formula, pbes_rewriter, sigma);
-    mCRL2log(log::debug) << "Phase " << phase << ": Instantiated " << current_vertex << std::endl
+    mCRL2log(log::log_level_t::debug) << "Phase " << phase << ": Instantiated " << current_vertex << std::endl
                          << "to " << instantiated_formula << std::endl;
-    if (mCRL2logEnabled(log::debug))
+    if (mCRL2logEnabled(log::log_level_t::debug))
     {
       auto instantiated_under_pbes = detail::find_equation_by_name(*m_under_pbes, var_name)->get().formula();
       auto instantiated_over_pbes = detail::find_equation_by_name(*m_over_pbes, var_name)->get().formula();
       instantiated_under_pbes = pbes_rewrite(instantiated_under_pbes, pbes_rewriter, sigma);
       instantiated_over_pbes = pbes_rewrite(instantiated_over_pbes, pbes_rewriter, sigma);
-      mCRL2log(log::debug) << "Under-approximation PBES with sigma:" << std::endl << pp(instantiated_under_pbes)
+      mCRL2log(log::log_level_t::debug) << "Under-approximation PBES with sigma:" << std::endl << pp(instantiated_under_pbes)
                            << std::endl;
-      mCRL2log(log::debug) << "Over-approximation PBES with sigma:" << std::endl << pp(instantiated_over_pbes)
+      mCRL2log(log::log_level_t::debug) << "Over-approximation PBES with sigma:" << std::endl << pp(instantiated_over_pbes)
                            << std::endl;
     }
 
@@ -349,7 +349,7 @@ private:
       {
         if (!succ_pvi || candidate.name() != succ_pvi->name())
         {
-          mCRL2log(log::trace) << "Rejected PVI " << candidate << ": no PVI successor with the same name" << std::endl;
+          mCRL2log(log::log_level_t::trace) << "Rejected PVI " << candidate << ": no PVI successor with the same name" << std::endl;
           continue;
         }
 
@@ -380,7 +380,7 @@ private:
             data::data_expression rewritten = (*m_datar)(eq_expr);
             if (rewritten != data::sort_bool::true_())
             {
-              mCRL2log(log::debug) << "Rejected PVI " << candidate << ": parameter " << var.name()
+              mCRL2log(log::log_level_t::debug) << "Rejected PVI " << candidate << ": parameter " << var.name()
                                    << " differs from successor " << *succ_pvi << ": " << cand_value << " = "
                                    << succ_it->second << " rewrites to " << rewritten << ", not true" << std::endl;
               matches = false;
@@ -394,7 +394,7 @@ private:
         }
       }
 
-      mCRL2log(log::debug) << "Candidate PVIs: " << core::detail::print_list(candidate_pvis) << std::endl;
+      mCRL2log(log::log_level_t::debug) << "Candidate PVIs: " << core::detail::print_list(candidate_pvis) << std::endl;
       if (!candidate_pvis.empty())
       {
         detail::guard_traverser guard_trav(*m_datar);
@@ -408,7 +408,7 @@ private:
           {
             continue;
           }
-          mCRL2log(log::trace) << "Guard for " << pvi << ": " << guard_expr << std::endl;
+          mCRL2log(log::log_level_t::trace) << "Guard for " << pvi << ": " << guard_expr << std::endl;
           std::set<data::variable> guard_vars = detail::find_free_variables(guard_expr, data::variable_list(), false);
           std::set<data::variable> common_vars;
           std::set_intersection(state.W[var_name].begin(),
@@ -420,8 +420,8 @@ private:
           {
             essential_vars = std::move(common_vars);
             guard_formula = guard_expr;
-            mCRL2log(log::debug) << "Guard vars: " << core::detail::print_list(guard_vars) << std::endl;
-            mCRL2log(log::debug) << "Guard formula: " << guard_formula << std::endl;
+            mCRL2log(log::log_level_t::debug) << "Guard vars: " << core::detail::print_list(guard_vars) << std::endl;
+            mCRL2log(log::log_level_t::debug) << "Guard formula: " << guard_formula << std::endl;
             break;
           }
         }
@@ -430,7 +430,7 @@ private:
 
     if (options.var_choice == var_choice_strategy::all && guard_formula != instantiated_formula)
     {
-      mCRL2log(log::debug) << "Phase " << phase << ": Un-abstracting " << core::detail::print_list(essential_vars)
+      mCRL2log(log::log_level_t::debug) << "Phase " << phase << ": Un-abstracting " << core::detail::print_list(essential_vars)
                            << " from " << var_name << std::endl;
       for (const data::variable& var: essential_vars)
       {
@@ -477,8 +477,8 @@ private:
 
     if (selected_var)
     {
-      mCRL2log(log::debug) << "Phase " << phase << ": " << std::endl;
-      mCRL2log(log::verbose) << "Un-abstracting " << selected_var->name() << " from " << var_name << std::endl;
+      mCRL2log(log::log_level_t::debug) << "Phase " << phase << ": " << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "Un-abstracting " << selected_var->name() << " from " << var_name << std::endl;
       state.remove_abstracted_variable(p, var_name, *selected_var);
       return true;
     }
@@ -490,12 +490,12 @@ private:
     const std::string& phase,
     bool primary_is_under)
   {
-    mCRL2log(log::debug) << "Phase " << phase << std::endl;
+    mCRL2log(log::log_level_t::debug) << "Phase " << phase << std::endl;
     index_type current_idx = primary.initial_vertex();
     std::set<index_type> visited;
     while (current_idx != undefined_vertex())
     {
-      mCRL2log(log::debug) << "Find first index " << current_idx << std::endl;
+      mCRL2log(log::log_level_t::debug) << "Find first index " << current_idx << std::endl;
       const vertex& current_vertex = primary.find_vertex(current_idx);
       const index_type strategy_idx = current_vertex.strategy;
       const bool has_terminal_decoration
@@ -507,18 +507,18 @@ private:
       {
         matching_idx = find_vertex_index_by_formula(other, current_vertex.formula(), primary_is_under);
       }
-      mCRL2log(log::debug) << "Phase " << phase << " vertex " << current_vertex;
+      mCRL2log(log::log_level_t::debug) << "Phase " << phase << " vertex " << current_vertex;
       if (matching_idx != undefined_vertex())
       {
-        mCRL2log(log::debug) << " trying other dec " << other.find_vertex(matching_idx);
+        mCRL2log(log::log_level_t::debug) << " trying other dec " << other.find_vertex(matching_idx);
       }
-      mCRL2log(log::debug) << std::endl;
+      mCRL2log(log::log_level_t::debug) << std::endl;
       if (has_terminal_decoration
           && (matching_idx == undefined_vertex()
               || current_vertex.decoration != other.find_vertex(matching_idx).decoration)
           && (current_vertex.rank % 2 == 0 || current_vertex.decoration == decoration_type::d_true))
       {
-        mCRL2log(log::debug) << "Phase " << phase << " choose vertex " << std::endl;
+        mCRL2log(log::log_level_t::debug) << "Phase " << phase << " choose vertex " << std::endl;
         if (select_variable(primary, current_idx, other, matching_idx, phase, primary_is_under))
           return true;
       }
@@ -557,7 +557,7 @@ private:
     const std::string& phase,
     bool primary_is_under)
   {
-    mCRL2log(log::debug) << "Phase " << phase << std::endl;
+    mCRL2log(log::log_level_t::debug) << "Phase " << phase << std::endl;
 
     // Walk the strategy path and try to refine on edges that miss a counterpart
     // in the other structure graph. Edges that go from one equation to a
@@ -593,14 +593,14 @@ private:
         {
           // If a strategy is undefined, it could be a conjunction and overapproximation or disjunction and
           // underapproximation.
-          if (current_vertex.decoration == structure_graph::d_none
-              || (primary_is_under ? current_vertex.decoration == structure_graph::d_disjunction
-                                   : current_vertex.decoration == structure_graph::d_conjunction))
+          if (current_vertex.decoration == structure_graph::decoration_type::d_none
+              || (primary_is_under ? current_vertex.decoration == structure_graph::decoration_type::d_disjunction
+                                   : current_vertex.decoration == structure_graph::decoration_type::d_conjunction))
           {
-            mCRL2log(log::debug) << "Special case: strategy undefined for vertex " << current_vertex << std::endl;
+            mCRL2log(log::log_level_t::debug) << "Special case: strategy undefined for vertex " << current_vertex << std::endl;
             const index_type matching_idx
               = find_vertex_index_by_formula(other, current_vertex.formula(), primary_is_under);
-            mCRL2log(log::trace) << "Some index found " << matching_idx << std::endl;
+            mCRL2log(log::log_level_t::trace) << "Some index found " << matching_idx << std::endl;
             if (matching_idx == undefined_vertex())
             {
               record_mismatch(current_vertex.formula());
@@ -608,30 +608,30 @@ private:
             }
 
             const index_type other_strategy_idx = other.find_vertex(matching_idx).strategy;
-            mCRL2log(log::trace) << "Strategy index found " << other_strategy_idx << std::endl;
+            mCRL2log(log::log_level_t::trace) << "Strategy index found " << other_strategy_idx << std::endl;
             if (other_strategy_idx == undefined_vertex())
             {
               break;
             }
 
             const vertex& other_strategy_vertex = other.find_vertex(other_strategy_idx);
-            mCRL2log(log::trace) << "Other strategy vertex found " << other_strategy_vertex << std::endl;
+            mCRL2log(log::log_level_t::trace) << "Other strategy vertex found " << other_strategy_vertex << std::endl;
             const propositional_variable_instantiation& current_pvi
               = atermpp::down_cast<propositional_variable_instantiation>(current_vertex.formula());
             const propositional_variable_instantiation& other_strategy_pvi
               = atermpp::down_cast<propositional_variable_instantiation>(other_strategy_vertex.formula());
             const bool cross_equation = current_pvi.name() != other_strategy_pvi.name();
-            mCRL2log(log::trace) << "Cross equation " << cross_equation << std::endl;
-            mCRL2log(log::trace) << " Finding the strat location in primary " << std::endl;
+            mCRL2log(log::log_level_t::trace) << "Cross equation " << cross_equation << std::endl;
+            mCRL2log(log::log_level_t::trace) << " Finding the strat location in primary " << std::endl;
             const index_type& other_strategy_in_primary_idx
               = find_vertex_index_by_formula(primary, other_strategy_vertex.formula(), !primary_is_under);
             if (cross_equation_only ? cross_equation : !cross_equation)
             {
-              mCRL2log(log::trace) << " Index for other strat " << other_strategy_in_primary_idx << std::endl;
+              mCRL2log(log::log_level_t::trace) << " Index for other strat " << other_strategy_in_primary_idx << std::endl;
               if (other_strategy_in_primary_idx == undefined_vertex()
                   || !primary.has_edge(current_idx, other_strategy_in_primary_idx))
               {             
-                mCRL2log(log::debug) << " found other edge for vertex " << current_vertex << std::endl;
+                mCRL2log(log::log_level_t::debug) << " found other edge for vertex " << current_vertex << std::endl;
                 if (select_variable(primary, current_idx, other, matching_idx, phase, primary_is_under))
                   return true;
               }
@@ -646,7 +646,7 @@ private:
           }
           else
           {
-            mCRL2log(log::debug) << "No special case: strategy undefined for vertex " << current_vertex << std::endl;
+            mCRL2log(log::log_level_t::debug) << "No special case: strategy undefined for vertex " << current_vertex << std::endl;
             break;
           }
         }
@@ -662,28 +662,28 @@ private:
           if (!cross_equation_only || cross_equation)
           {
             index_type matching_idx = find_vertex_index_by_formula(other, current_vertex.formula(), primary_is_under);
-            mCRL2log(log::debug) << "Phase " << phase << " vertex " << current_vertex;
-            mCRL2log(log::debug) << " with strategy to " << strategy_vertex << std::endl;
+            mCRL2log(log::log_level_t::debug) << "Phase " << phase << " vertex " << current_vertex;
+            mCRL2log(log::log_level_t::debug) << " with strategy to " << strategy_vertex << std::endl;
             if (matching_idx == undefined_vertex())
             {
               record_mismatch(current_vertex.formula());
             }
             if (matching_idx != undefined_vertex())
             {
-              mCRL2log(log::debug) << " found matching vertex " << other.find_vertex(matching_idx);
+              mCRL2log(log::log_level_t::debug) << " found matching vertex " << other.find_vertex(matching_idx);
               const index_type strategy_match_idx
                 = find_vertex_index_by_formula(other, strategy_vertex.formula(), primary_is_under);
-              mCRL2log(log::debug) << " trying other edge if " << strategy_match_idx << " is in "
+              mCRL2log(log::log_level_t::debug) << " trying other edge if " << strategy_match_idx << " is in "
                                    << core::detail::print_list(other.find_vertex(matching_idx).successors);
 
               if (strategy_match_idx == undefined_vertex() || !other.has_edge(matching_idx, strategy_match_idx))
               {
-                mCRL2log(log::debug) << " found other edge for vertex " << current_vertex << std::endl;
+                mCRL2log(log::log_level_t::debug) << " found other edge for vertex " << current_vertex << std::endl;
                 if (select_variable(primary, current_idx, other, matching_idx, phase, primary_is_under))
                   return true;
               }
             }
-            mCRL2log(log::debug) << std::endl;
+            mCRL2log(log::log_level_t::debug) << std::endl;
           }
 
           visited.insert(current_idx);
@@ -723,7 +723,7 @@ public:
     reset();
     if (under_graph.is_empty() || over_graph.is_empty())
     {
-      mCRL2log(log::warning) << "Counterexample or witness information missing, falling back to random selection."
+      mCRL2log(log::log_level_t::warning) << "Counterexample or witness information missing, falling back to random selection."
                              << std::endl;
       return false;
     }
@@ -739,13 +739,13 @@ public:
     initialize_parameters(p, under_pbes, over_pbes);
     build_common_parameter_indices();
 
-    mCRL2log(log::debug) << "Refining using strategies" << std::endl;
-    if (mCRL2logEnabled(log::debug))
+    mCRL2log(log::log_level_t::debug) << "Refining using strategies" << std::endl;
+    if (mCRL2logEnabled(log::log_level_t::debug))
     {
       std::ostringstream graph_dump;
       graph_dump << "Under-approximation refinement graph:" << std::endl << under_graph << std::endl;
       graph_dump << "Over-approximation refinement graph:" << std::endl << over_graph << std::endl;
-      mCRL2log(log::debug) << graph_dump.str();
+      mCRL2log(log::log_level_t::debug) << graph_dump.str();
     }
 
     if (step_decorations(under_graph, over_graph, "dec-cex", true))

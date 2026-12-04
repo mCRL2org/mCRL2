@@ -118,7 +118,7 @@ inline bool add_overflow_word(const std::size_t n1, const std::size_t n2)
 
 inline bool add_with_carry_overflow_word(const std::size_t n1, const std::size_t n2)
 {
-  if (n1+n2+1<n1)
+  if (n1+n2+1<=n1)
   {
     return true;  // In this case there is an overflow.
   }
@@ -175,7 +175,7 @@ std::size_t mod_double_doubleword(std::size_t n1, std::size_t n2, std::size_t n3
 
 std::size_t div_triple_doubleword(std::size_t n1, std::size_t n2, std::size_t n3, std::size_t n4, std::size_t n5);
 
-std::size_t sqrt_word(const std::size_t n);
+std::size_t sqrt_word(std::size_t n);
 
 std::size_t sqrt_doubleword(std::size_t n1, std::size_t n2);
 

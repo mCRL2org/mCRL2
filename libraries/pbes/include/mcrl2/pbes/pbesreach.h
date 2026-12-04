@@ -31,7 +31,10 @@
 #include "mcrl2/pbes/rewriters/one_point_rule_rewriter.h"
 #include "mcrl2/pbes/srf_pbes.h"
 #include "mcrl2/pbes/unify_parameters.h"
+#include "mcrl2/symbolic/parallel_groups.h"
 #include "mcrl2/symbolic/print.h"
+#include "mcrl2/symbolic/reach.h"
+#include "mcrl2/symbolic/saturation.h"
 #include "mcrl2/symbolic/symbolic_reachability.h"
 
 namespace mcrl2::pbes_system {
@@ -128,11 +131,11 @@ class pbesreach_algorithm
     using enumerator_element = data::enumerator_list_element_with_substitution<>;
 
     template <typename Context, bool ActionLabel>
-    friend void symbolic::learn_successors_callback(WorkerP*, Task*, std::uint32_t* v, std::size_t n, void* context);
+    friend sylvan::MDD symbolic::learn_successors_callback(WorkerP*, Task*, std::uint32_t* v, std::size_t n, void* context);
 
   protected:
     using ldd = sylvan::ldds::ldd;
-    const symbolic_reachability_options& m_options;
+    const symbolic_reachability_options m_options;
     pbes_system::srf_pbes m_pbes;
     data::rewriter m_rewr;
     data::mutable_indexed_substitution<> m_sigma;
@@ -147,6 +150,13 @@ class pbesreach_algorithm
     std::vector<boost::dynamic_bitset<>> m_summand_patterns;
     std::vector<boost::dynamic_bitset<>> m_group_patterns;
     std::vector<std::size_t> m_variable_order;
+    std::size_t m_learner_generation = symbolic::new_learner_generation(); // for parallel learning, see symbolic::worker_learner
+
+    // An exception during saturation must not unwind through the Lace tasks of the recursion: the first one is
+    // kept here, learning stops, and the run rethrows it after the recursion.
+    std::atomic<bool> m_saturation_failed{false};
+    std::mutex m_saturation_error_mutex;
+    std::exception_ptr m_saturation_error;
 
     ldd m_visited;
     ldd m_todo;
@@ -156,11 +166,11 @@ class pbesreach_algorithm
     /// \brief Updates R.L := R.L U {(x,y) in R | x in X}
     void learn_successors(std::size_t i, pbes_summand_group& R, const ldd& X)
     {
-      mCRL2log(log::trace) << "learn successors of summand group " << i << " for X = " << print_states(m_data_index, X, R.read) << std::endl;
+      mCRL2log(log::log_level_t::trace) << "learn successors of summand group " << i << " for X = " << print_states(m_data_index, X, R.read) << std::endl;
 
-      using namespace sylvan::ldds;
-      std::pair<pbesreach_algorithm&, pbes_summand_group&> context{*this, R};
-      sat_all_nopar(X, symbolic::learn_successors_callback<std::pair<pbesreach_algorithm&, pbes_summand_group&>, false>, &context);
+      using context_type = symbolic::learn_context<pbesreach_algorithm, pbes_summand_group>;
+      context_type context(*this, R, m_options, m_learner_generation, m_rewr, m_sigma, m_enumerator, m_pbes.data());
+      symbolic::learn_successors<false>(context, X, m_options.cached);
     }
 
     /// Applies further preprocessing steps to the SRF pbes.
@@ -185,7 +195,7 @@ class pbesreach_algorithm
       data::data_specification propvar_dataspec = construct_propositional_variable_data_specification(srf_pbes, "PropositionalVariable");
       srf_pbes.data() = data::merge_data_specifications(srf_pbes.data(), propvar_dataspec);
 
-      mCRL2log(log::trace) << "--- srf pbes ---\n" << srf_pbes.to_pbes() << std::endl;
+      mCRL2log(log::log_level_t::trace) << "--- srf pbes ---\n" << srf_pbes.to_pbes() << std::endl;
       return srf_pbes;
     }
 
@@ -232,24 +242,24 @@ class pbesreach_algorithm
       m_initial_state = data::data_expression_list(initial_values.begin(), initial_values.end());
 
       m_summand_patterns = compute_read_write_patterns(m_pbes, m_process_parameters);
-      mCRL2log(log::debug) << "Original read/write matrix:" << std::endl;
-      mCRL2log(log::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
+      mCRL2log(log::log_level_t::debug) << "Original read/write matrix:" << std::endl;
+      mCRL2log(log::log_level_t::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
 
       symbolic::adjust_read_write_patterns(m_summand_patterns, m_options);
 
       m_variable_order = symbolic::compute_variable_order(m_options.variable_order, m_process_parameters.size(), m_summand_patterns, true);
       assert(m_variable_order[0] == 0); // It is required that the propositional variable name stays up front
-      mCRL2log(log::debug) << "variable order = " << core::detail::print_list(m_variable_order) << std::endl;
+      mCRL2log(log::log_level_t::debug) << "variable order = " << core::detail::print_list(m_variable_order) << std::endl;
       m_summand_patterns = symbolic::reorder_read_write_patterns(m_summand_patterns, m_variable_order);
 
       m_process_parameters = symbolic::permute_copy(m_process_parameters, m_variable_order);
       m_initial_state = symbolic::permute_copy(m_initial_state, m_variable_order);
-      mCRL2log(log::debug) << "process parameters = " << core::detail::print_list(m_process_parameters) << std::endl;
+      mCRL2log(log::log_level_t::debug) << "process parameters = " << core::detail::print_list(m_process_parameters) << std::endl;
 
       std::vector<std::set<std::size_t>> groups = symbolic::compute_summand_groups(m_options.summand_groups, m_summand_patterns);
       for (const auto& group: groups)
       {
-        mCRL2log(log::debug) << "group " << core::detail::print_set(group) << std::endl;
+        mCRL2log(log::log_level_t::debug) << "group " << core::detail::print_set(group) << std::endl;
       }
       m_group_patterns = symbolic::compute_summand_group_patterns(m_summand_patterns, groups);
       for (std::size_t j = 0; j < m_group_patterns.size(); j++)
@@ -259,16 +269,17 @@ class pbesreach_algorithm
 
       for (std::size_t i = 0; i < m_summand_groups.size(); i++)
       {
-        mCRL2log(log::debug) << "=== summand group " << i << " ===\n" << m_summand_groups[i] << std::endl;
+        mCRL2log(log::log_level_t::debug) << "=== summand group " << i << " ===\n" << m_summand_groups[i] << std::endl;
       }
 
       for (const data::variable& param: m_process_parameters)
       {
-        m_data_index.emplace_back(param.sort());
+        // With several Lace workers, they all insert into the data indices at the same time.
+        m_data_index.emplace_back(param.sort(), lace_workers());
       }
 
-      mCRL2log(log::debug) << "Final read/write matrix:" << std::endl;
-      mCRL2log(log::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
+      mCRL2log(log::log_level_t::debug) << "Final read/write matrix:" << std::endl;
+      mCRL2log(log::log_level_t::debug) << symbolic::print_read_write_patterns(m_summand_patterns);
     }
 
     virtual ~pbesreach_algorithm() = default;
@@ -290,15 +301,55 @@ class pbesreach_algorithm
       if (m_options.no_relprod)
       {
         ldd z = symbolic::alternative_relprod(U, group);
-        mCRL2log(log::trace) << "relprod(" << i << ", todo) = " << print_states(m_data_index, z) << std::endl;
+        mCRL2log(log::log_level_t::trace) << "relprod(" << i << ", todo) = " << print_states(m_data_index, z) << std::endl;
         return z;
       }
       else
       {
         ldd z = relprod(U, group.L, group.Ir);
-        mCRL2log(log::trace) << "relprod(" << i << ", todo) = " << print_states(m_data_index, z) << std::endl;
+        mCRL2log(log::log_level_t::trace) << "relprod(" << i << ", todo) = " << print_states(m_data_index, z) << std::endl;
         return z;
       }
+    }
+
+    /// \brief Perform a single breadth first step, applying the transition groups in parallel.
+    /// Only for the regular mode (no chaining, no saturation): there, every group reads the same todo.
+    /// First the projections of all groups are computed in parallel, then all groups learn at the same time (each in
+    /// parallel), and then all relprods and their unions run in a parallel tree.
+    /// \returns The tuple <visited, todo, deadlocks>
+    std::tuple<ldd, ldd, ldd> step_parallel_groups(const ldd& visited, const ldd& todo, bool learn_transitions, bool detect_deadlocks)
+    {
+      using namespace sylvan::ldds;
+      auto& R = m_summand_groups;
+
+      if (learn_transitions)
+      {
+        // With --cached, the projections minus the values that have been learned before.
+        std::vector<ldd> projections = symbolic::project_groups_parallel(todo, R, m_options.cached);
+        // With the per-worker learners, the groups learn at the same time (each with lddmc_collect inside),
+        // through the expand callback of saturation and REACH.
+        symbolic::expand_groups_parallel(projections, &pbesreach_algorithm::saturation_expand, this);
+        if (m_saturation_error)
+        {
+          std::rethrow_exception(m_saturation_error);
+        }
+      }
+
+      ldd todo1 = symbolic::relprod_groups_parallel(todo, R);
+      ldd potential_deadlocks = empty_set();
+      if (detect_deadlocks)
+      {
+        // As in step(): the set of potential deadlocks shrinks group by group, which keeps the later relprevs
+        // cheap. Using the union of the successors of all groups gives the same result as the partial unions in
+        // step(), because todo1 contains every successor of todo.
+        potential_deadlocks = todo;
+        for (std::size_t i = 0; i < R.size(); i++)
+        {
+          potential_deadlocks = minus(potential_deadlocks, relprev(todo1, R[i].L, R[i].Ir, potential_deadlocks));
+        }
+      }
+
+      return std::make_tuple(union_(visited, todo), minus(todo1, visited), potential_deadlocks);
     }
 
     /// \brief Perform a single breadth first step.
@@ -307,6 +358,11 @@ class pbesreach_algorithm
     {
       using namespace sylvan::ldds;
       auto& R = m_summand_groups;
+
+      if (lace_workers() > 1 && !m_options.saturation && !m_options.chaining && !m_options.no_relprod)
+      {
+        return step_parallel_groups(visited, todo, learn_transitions, detect_deadlocks);
+      }
 
       ldd todo1 = empty_set();
       ldd potential_deadlocks = detect_deadlocks ? todo : empty_set();
@@ -323,7 +379,7 @@ class pbesreach_algorithm
             ldd proj = project(m_options.chaining ? todo1 : todo, R[i].Ip);
             learn_successors(i, R[i], m_options.cached ? minus(proj, R[i].Ldomain) : proj);
 
-            mCRL2log(log::trace) << "L =\n" << print_relation(m_data_index, R[i].L, R[i].read, R[i].write) << std::endl;
+            mCRL2log(log::log_level_t::trace) << "L =\n" << print_relation(m_data_index, R[i].L, R[i].read, R[i].write) << std::endl;
           }
 
           todo1 = union_(todo1, relprod_impl(m_options.chaining ? todo1 : todo, R[i], i));
@@ -347,7 +403,7 @@ class pbesreach_algorithm
             ldd proj = project(todo1, R[i].Ip);
             learn_successors(i, R[i], m_options.cached ? minus(proj, R[i].Ldomain) : proj);
 
-            mCRL2log(log::trace) << "L =\n" << print_relation(m_data_index, R[i].L, R[i].read, R[i].write) << std::endl;
+            mCRL2log(log::log_level_t::trace) << "L =\n" << print_relation(m_data_index, R[i].L, R[i].read, R[i].write) << std::endl;
           }
 
           // Apply one transition relation repeatedly.
@@ -383,6 +439,122 @@ class pbesreach_algorithm
       return std::make_tuple(union_(visited, todo), minus(todo1, visited), potential_deadlocks);
     }
 
+    /// \brief The learning (expand) callback of saturation: learns the transitions of group i for the projected states X.
+    /// \details An exception must not unwind through the Lace tasks of the recursion: the first one is kept, learning
+    ///          stops, and the run rethrows it after the recursion.
+    static void saturation_expand(void* context, std::size_t i, sylvan::MDD X_)
+    {
+      auto& algorithm = *static_cast<pbesreach_algorithm*>(context);
+      if (algorithm.m_saturation_failed.load(std::memory_order_relaxed))
+      {
+        return;
+      }
+      try
+      {
+        using namespace sylvan::ldds;
+        auto& R = algorithm.m_summand_groups[i];
+        ldd X(X_);
+        ldd domain(R.Ldomain.load()); // a protected copy: another worker may replace R.Ldomain meanwhile
+        ldd Y = minus(X, domain);
+        if (Y != empty_set())
+        {
+          // With more than one worker, the recursion runs in parallel and so does learning.
+          algorithm.learn_successors(i, R, Y);
+        }
+      }
+      catch (...)
+      {
+        std::scoped_lock guard(algorithm.m_saturation_error_mutex);
+        if (!algorithm.m_saturation_error)
+        {
+          algorithm.m_saturation_error = std::current_exception();
+        }
+        algorithm.m_saturation_failed.store(true);
+      }
+    }
+
+    /// \brief Learns the groups that read and write no parameter, for the reachable vertices. Recursive saturation
+    /// and REACH leave them out, since they cannot add vertices; but their edges (self-loops) belong to the parity
+    /// game. (In the usual encoding every group reads the parameter of the propositional variable, so this is a
+    /// safeguard.)
+    void learn_groups_without_parameters()
+    {
+      using namespace sylvan::ldds;
+      auto& R = m_summand_groups;
+      for (std::size_t i = 0; i < R.size(); i++)
+      {
+        if (R[i].read.empty() && R[i].write.empty())
+        {
+          ldd X = project(m_visited, R[i].Ip);
+          learn_successors(i, R[i], m_options.cached ? minus(X, R[i].Ldomain) : X);
+        }
+      }
+    }
+
+    /// \brief Computes the reachable vertices with recursive saturation (symbolic::saturate), learning
+    /// the relations on the fly; then the vertices without successors (if deadlocks are detected).
+    void run_recursive_saturation()
+    {
+      using namespace sylvan::ldds;
+      auto& R = m_summand_groups;
+      symbolic::saturation_context context;
+      for (std::size_t i = 0; i < R.size(); i++)
+      {
+        symbolic::saturation_relation r;
+        if (symbolic::make_saturation_relation(R[i], i, r))
+        {
+          context.rels.push_back(r);
+        }
+      }
+      context.parallel = lace_workers() > 1;
+      context.expand = &pbesreach_algorithm::saturation_expand;
+      context.expand_context = this;
+      std::size_t calls = 0;
+      m_initial_vertex = initial_state();
+      m_visited = symbolic::saturate(context, m_initial_vertex, calls);
+      if (m_saturation_error)
+      {
+        std::rethrow_exception(m_saturation_error);
+      }
+      m_todo = empty_set();
+      learn_groups_without_parameters();
+      // All relations are learned for all reachable vertices now, and successors of reachable vertices are reachable.
+      m_deadlocks = m_options.detect_deadlocks ? minus(m_visited, symbolic::relprev_groups_parallel(m_visited, m_visited, R)) : empty_set();
+      mCRL2log(log::log_level_t::verbose) << "saturation took " << calls << " passes" << std::endl;
+    }
+
+    /// \brief Computes the reachable vertices with the REACH operation (symbolic::reach), learning the relations on
+    /// the fly; then the vertices without successors (if deadlocks are detected).
+    void run_reach()
+    {
+      using namespace sylvan::ldds;
+      auto& R = m_summand_groups;
+      std::vector<symbolic::saturation_relation> rels;
+      for (std::size_t i = 0; i < R.size(); i++)
+      {
+        symbolic::saturation_relation r;
+        if (symbolic::make_saturation_relation(R[i], i, r))
+        {
+          rels.push_back(r);
+        }
+      }
+      symbolic::reach_context context;
+      symbolic::make_reach_context(context, m_n, rels);
+      context.expand = &pbesreach_algorithm::saturation_expand;
+      context.expand_context = this;
+      m_initial_vertex = initial_state();
+      m_visited = symbolic::reach(context, m_initial_vertex);
+      if (m_saturation_error)
+      {
+        std::rethrow_exception(m_saturation_error);
+      }
+      m_todo = empty_set();
+      learn_groups_without_parameters();
+      // All relations are learned for all reachable vertices now, and successors of reachable vertices are reachable.
+      m_deadlocks = m_options.detect_deadlocks ? minus(m_visited, symbolic::relprev_groups_parallel(m_visited, m_visited, R)) : empty_set();
+      mCRL2log(log::log_level_t::verbose) << "REACH took " << context.top_iterations << " iterations on the first level" << std::endl;
+    }
+
     // post: m_visited contains the visited vertices in the parity game.
     void run(bool report_states = false)
     {
@@ -390,7 +562,7 @@ class pbesreach_algorithm
       auto& R = m_summand_groups;
       std::size_t iteration_count = 0;
 
-      mCRL2log(log::trace) << "initial state = " << core::detail::print_list(m_initial_state) << std::endl;
+      mCRL2log(log::log_level_t::trace) << "initial state = " << core::detail::print_list(m_initial_state) << std::endl;
 
       stopwatch timer;
       m_initial_vertex = initial_state();
@@ -398,12 +570,23 @@ class pbesreach_algorithm
       m_todo = m_initial_vertex;
       m_deadlocks = empty_set();
 
+      if (m_options.reach)
+      {
+        run_reach();
+        on_end_while_loop();
+      }
+      else if (m_options.recursive_saturation)
+      {
+        run_recursive_saturation();
+        on_end_while_loop();
+      }
+
       while (m_todo != empty_set() && !solution_found() && (m_options.max_iterations == 0 || iteration_count < m_options.max_iterations))
       {
         stopwatch loop_start;
         iteration_count++;
-        mCRL2log(log::trace) << "--- iteration " << iteration_count << " ---" << std::endl;
-        mCRL2log(log::trace) << "todo = " << print_states(m_data_index, m_todo) << std::endl;
+        mCRL2log(log::log_level_t::trace) << "--- iteration " << iteration_count << " ---" << std::endl;
+        mCRL2log(log::log_level_t::trace) << "todo = " << print_states(m_data_index, m_todo) << std::endl;
         ldd deadlocks = empty_set();
 
         std::tie(m_visited, m_todo, deadlocks) = step(m_visited, m_todo, true, m_options.detect_deadlocks);
@@ -413,13 +596,13 @@ class pbesreach_algorithm
           m_deadlocks = union_(m_deadlocks, deadlocks);
         }
 
-        mCRL2log(log::verbose) << "generated " << std::setw(12) << print_size(union_(m_visited, m_todo)) << " BES equations after "
+        mCRL2log(log::log_level_t::verbose) << "generated " << std::setw(12) << print_size(union_(m_visited, m_todo)) << " BES equations after "
                                << std::setw(3) << iteration_count << " iterations (time = " << std::setprecision(2)
                                << std::fixed << loop_start.seconds() << "s)" << std::endl;
 
         if (m_options.detect_deadlocks)
         {
-          mCRL2log(log::verbose) << "found " << std::setw(12) << print_size(m_deadlocks) << " deadlocks" << std::endl;
+          mCRL2log(log::log_level_t::debug) << "found " << std::setw(12) << print_size(m_deadlocks) << " deadlocks" << std::endl;
         }
 
         on_end_while_loop();
@@ -432,32 +615,32 @@ class pbesreach_algorithm
       }
       else
       {
-        mCRL2log(log::verbose) << "number of BES equations = " << print_size(m_visited) << " (time = " << std::setprecision(2) << std::fixed << timer.seconds() << "s)" << std::endl;
+        mCRL2log(log::log_level_t::verbose) << "number of BES equations = " << print_size(m_visited) << " (time = " << std::setprecision(2) << std::fixed << timer.seconds() << "s)" << std::endl;
       }
 
-      mCRL2log(log::verbose) << "used variable order = " << core::detail::print_list(m_variable_order) << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "used variable order = " << core::detail::print_list(m_variable_order) << std::endl;
 
       double total_time = 0.0;
       for (std::size_t i = 0; i < R.size(); i++)
       {
-        mCRL2log(log::verbose) << "group " << std::setw(4) << i << " contains " << std::setw(7) << print_size(R[i].L) << " transitions (learn time = "
+        mCRL2log(log::log_level_t::verbose) << "group " << std::setw(4) << i << " contains " << std::setw(7) << print_size(R[i].L) << " transitions (learn time = "
                                << std::setw(5) << std::setprecision(2) << std::fixed << R[i].learn_time << "s with " << std::setw(9) << R[i].learn_calls
                                << " calls, cached " << print_size(R[i].Ldomain) << " values"
                                << std::endl;
 
         total_time += R[i].learn_time;
       }
-      mCRL2log(log::verbose) << "learning transitions took " << total_time << "s" << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "learning transitions took " << total_time << "s" << std::endl;
 
       std::size_t i = 0;
       for (const auto& param : m_process_parameters)
       {
         auto& table = m_data_index[i];
 
-        mCRL2log(log::verbose) << "Parameter " << i << " (" << param << ")" << " has " << table.size() << " values"<< std::endl;
+        mCRL2log(log::log_level_t::verbose) << "Parameter " << i << " (" << param << ")" << " has " << table.size() << " values"<< std::endl;
         for (const auto& data : table)
         {
-          mCRL2log(log::debug) << table.index(data) << ": " << data << std::endl;
+          mCRL2log(log::log_level_t::debug) << table.index(data) << ": " << data << std::endl;
         }
 
         ++i;

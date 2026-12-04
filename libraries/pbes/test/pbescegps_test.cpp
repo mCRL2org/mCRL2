@@ -388,18 +388,18 @@ BOOST_AUTO_TEST_CASE(test_select_variable_matching_equation_missing_from_approxi
   // vertex is an equation Z that is not in the approximation PBES.
   detail::refinement_vertex under_vertex;
   under_vertex.m_formula = p.initial_state();
-  under_vertex.decoration = structure_graph::d_false;
+  under_vertex.decoration = structure_graph::decoration_type::d_false;
   under_vertex.rank = 0;
   fixed_refinement_graph under_graph;
   under_graph.vertices.push_back(under_vertex);
 
   detail::refinement_vertex over_x_vertex;
   over_x_vertex.m_formula = p.initial_state();
-  over_x_vertex.decoration = structure_graph::d_true;
+  over_x_vertex.decoration = structure_graph::decoration_type::d_true;
   over_x_vertex.rank = 0;
   detail::refinement_vertex over_z_vertex;
   over_z_vertex.m_formula = propositional_variable_instantiation(core::identifier_string("Z"), data::data_expression_list());
-  over_z_vertex.decoration = structure_graph::d_true;
+  over_z_vertex.decoration = structure_graph::decoration_type::d_true;
   over_z_vertex.rank = 0;
   fixed_refinement_graph over_graph;
   over_graph.vertices = {over_x_vertex, over_z_vertex};
@@ -486,7 +486,7 @@ BOOST_AUTO_TEST_CASE(test_structure_graph_binary_keeps_function_symbol_sort)
   const data::data_expression pos_one = data::sort_pos::most_significant_digit(data::sort_machine_word::one_word());
   builder.m_vertices.emplace_back(propositional_variable_instantiation("X",
                                     data::make_data_expression_list(std::vector<data::data_expression>{pos_one})),
-    structure_graph::d_none,
+    structure_graph::decoration_type::d_none,
     0);
   builder.set_initial_state(0);
   builder.finalize();
@@ -510,15 +510,15 @@ BOOST_AUTO_TEST_CASE(test_lazy_symbolic_reachability_options)
 {
   pbescegps_options opts;
   opts.solve_symbolic_lazy = true;
-  opts.rewrite_strategy = data::jitty_prover;
+  opts.rewrite_strategy = data::rewrite_strategy::jitty_prover;
 
   symbolic_reachability_options reach = lazy_symbolic_reachability_options(opts);
-  BOOST_CHECK(reach.rewrite_strategy == data::jitty_prover);
+  BOOST_CHECK(reach.rewrite_strategy == data::rewrite_strategy::jitty_prover);
   BOOST_CHECK(reach.compute_strategy);
 
   opts.solve_symbolic_args = "-rjitty --max-iterations=7 --solve-strategy=2 --cached";
   reach = lazy_symbolic_reachability_options(opts);
-  BOOST_CHECK(reach.rewrite_strategy == data::jitty);
+  BOOST_CHECK(reach.rewrite_strategy == data::rewrite_strategy::jitty);
   BOOST_CHECK_EQUAL(reach.max_iterations, 7u);
   BOOST_CHECK_EQUAL(reach.solve_strategy, 2u);
   BOOST_CHECK(reach.cached);
@@ -545,7 +545,7 @@ BOOST_AUTO_TEST_CASE(test_lazy_shared_rewriter_data_specification)
     const data::data_specification data_spec = lazy_symbolic_rewriter_data_specification(p, options, reach_options);
     const data::basic_sort propvar_sort("PropositionalVariable");
     const data::function_symbol y("Y", propvar_sort);
-    const data::rewriter rewriter(data_spec, data::jitty);
+    const data::rewriter rewriter(data_spec, data::rewrite_strategy::jitty);
 
     for (const data::function_symbol& constructor: data_spec.constructors(propvar_sort))
     {
