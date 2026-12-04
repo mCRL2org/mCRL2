@@ -14,6 +14,7 @@
 
 #include <optional>
 #include <random>
+#include <ranges>
 #include <thread>
 #include <type_traits>
 #include <condition_variable>
@@ -88,6 +89,7 @@ class explorer: public abortable
     std::size_t m_n; // m_n = m_process_parameters.size()
     data::data_expression_list m_initial_state;
     lps::stochastic_distribution m_initial_distribution;
+    // Only written before the exploration threads start.
     bool m_recursive = false;
     std::vector<explorer_summand> m_regular_summands;
     std::vector<explorer_summand> m_confluent_summands;
@@ -99,8 +101,6 @@ class explorer: public abortable
 
     indexed_set_for_states_type m_discovered;
 
-    // used by make_timed_state, to avoid needless creation of vectors
-    mutable std::vector<data::data_expression> timed_state;
 
 #ifdef MCRL2_USE_CONTROL_FLOW
     using active_cfg_vertices_type = boost::container::small_vector<std::size_t, 64>;
@@ -151,21 +151,18 @@ class explorer: public abortable
 
     // Find a unique representative in the confluent tau-graph reachable from u0.
     template <typename SummandSequence>
-    state find_representative(state& u0, 
-                              const SummandSequence& summands, 
+    state find_representative(state& u0,
+                              const SummandSequence& summands,
                               data::mutable_indexed_substitution<>& sigma,
-                              data::rewriter& rewr, 
+                              data::rewriter& rewr,
                               data::enumerator_algorithm<>& enumerator,
                               data::enumerator_identifier_generator& id_generator)
     {
-      bool recursive_undo = m_recursive;
-      m_recursive = true;
       data::data_expression_list process_parameter_undo = process_parameter_values(sigma);
-      state result = lps::find_representative(u0, 
-                                              [&](const state& u) 
+      state result = lps::find_representative(u0,
+                                              [&](const state& u)
                                               { return generate_successors(u, summands, sigma, rewr, enumerator, id_generator); });
       set_process_parameter_values(process_parameter_undo, sigma);
-      m_recursive = recursive_undo;
       return result;
     }
 
@@ -395,6 +392,7 @@ class explorer: public abortable
 
     // Generates outgoing transitions for a summand, and reports them via the callback function report_transition.
     // It is assumed that the substitution sigma contains the assignments corresponding to the current state.
+    // If recursive is true, this call may be nested in another enumeration: the id generator is not cleared.
     template <bool ReportActions = true, typename SummandSequence, typename ReportTransition = utilities::skip>
     void generate_transitions(
       const explorer_summand& summand,
@@ -406,6 +404,7 @@ class explorer: public abortable
       atermpp::aterm key,
       data::enumerator_algorithm<>& enumerator,
       data::enumerator_identifier_generator& id_generator,
+      bool recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
       const std::optional<active_cfg_vertices_type>& active_cfg_vertices,
 #endif
@@ -471,7 +470,7 @@ class explorer: public abortable
             report_transition(s1);
           }
 
-          if (m_recursive && variables_are_assigned_to_sigma)
+          if (recursive && variables_are_assigned_to_sigma)
           {
             data::remove_assignments(sigma, summand.variables);
             variables_are_assigned_to_sigma = false;
@@ -572,7 +571,7 @@ class explorer: public abortable
           }
         };
 
-      if (!m_recursive)
+      if (!recursive)
       {
         id_generator.clear();
       }
@@ -645,7 +644,7 @@ class explorer: public abortable
         }
       }
 
-      if (!m_recursive && variables_are_assigned_to_sigma)
+      if (!recursive && variables_are_assigned_to_sigma)
       {
         data::remove_assignments(sigma, summand.variables);
       }
@@ -663,6 +662,7 @@ class explorer: public abortable
     {
       data::data_expression condition;   // This variable is used often, and it is time consuming to declare it too often.
       state_type state_;                  // The same holds for this variable. 
+      state s1_at_t1;                     // And for the timed successor state.
       atermpp::aterm key;
       std::list<transition> transitions;
       data::add_assignments(sigma, m_process_parameters, s);
@@ -681,6 +681,7 @@ class explorer: public abortable
           key,
           enumerator,
           id_generator,
+          m_recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
           active_cfg_vertices,
 #endif
@@ -694,8 +695,8 @@ class explorer: public abortable
                 return;
               }
               const data::data_expression& t1 = a.has_time() ? a.time() : t;
-              make_timed_state(state_, s1, t1);
-              transitions.emplace_back(a, state_);
+              make_timed_state(s1_at_t1, s1, t1);
+              transitions.emplace_back(a, s1_at_t1);
             }
             else
             {
@@ -739,6 +740,7 @@ class explorer: public abortable
           key,
           enumerator,
           id_generator,
+          true, // recursive: called from find_representative
 #ifdef MCRL2_USE_CONTROL_FLOW
           active_cfg_vertices,
 #endif
@@ -840,7 +842,6 @@ class explorer: public abortable
       const data::variable_list& params = m_global_lpsspec.process().process_parameters();
       m_process_parameters = std::vector<data::variable>(params.begin(), params.end());
       m_n = m_process_parameters.size();
-      timed_state.resize(m_n + 1);
       m_initial_state = m_global_lpsspec.initial_process().expressions();
       m_initial_distribution = initial_distribution(m_global_lpsspec);
 
@@ -921,12 +922,15 @@ class explorer: public abortable
                        m_global_sigma, m_global_rewr, m_global_enumerator, m_global_id_generator);
     }
 
-    // Returns the concatenation of s and [t]
+    // Returns the concatenation of s and [t]. Without a buffer, so that threads can call it concurrently.
     void make_timed_state(state& result, const state& s, const data::data_expression& t) const
     {
-      std::copy(s.begin(), s.end(), timed_state.begin());
-      timed_state.back() = t;
-      lps::make_state(result, timed_state.begin(), m_n + 1);
+      assert(&result != &s); // result is used as temporary store and cannot match s.
+      state::iterator i = s.begin();
+      lps::make_state(result,
+        std::views::iota(std::size_t{0}).begin(),
+        m_n + 1,
+        [&](data::data_expression& r, std::size_t k) { r = k < m_n ? *i++ : t; });
     }
 
     state_type make_state(const state& s) const
@@ -1042,6 +1046,7 @@ class explorer: public abortable
           key,
           enumerator,
           id_generator,
+          m_recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
           active_cfg_vertices,
 #endif
@@ -1102,6 +1107,7 @@ class explorer: public abortable
         d0,
         enumerator,
         id_generator,
+        m_recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
         active_cfg_vertices,
 #endif

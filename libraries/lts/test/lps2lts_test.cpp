@@ -20,6 +20,7 @@
 #include "mcrl2/lps/is_stochastic.h"
 #include "mcrl2/lts/state_space_generator.h"
 #include "mcrl2/lts/stochastic_lts_builder.h"
+#include "mcrl2/utilities/configuration.h"
 #include "mcrl2/utilities/test_utilities.h"
 
 using namespace mcrl2;
@@ -54,11 +55,13 @@ void run_generatelts(
   lts::lts_type output_format,
   const std::string& outputfile,
   const std::string& priority_action,
-  bool use_projections
+  bool use_projections,
+  std::size_t number_of_threads
 )
 {
   lps::explorer_options options;
   options.use_projections = use_projections;
+  options.number_of_threads = number_of_threads;
   options.trace_prefix = "lps2lts_test";
   // Leave the confluence options at their defaults when no priority action is given, as a caller that
   // does not ask for confluence reduction would.
@@ -110,15 +113,16 @@ void check_lts(
   std::size_t expected_transitions,
   std::size_t expected_labels,
   const std::string& priority_action = "",
-  bool use_projections = false
+  bool use_projections = false,
+  std::size_t number_of_threads = 1
 )
 {
-  std::cerr << "Translating LPS to LTS with exploration strategy " << estrategy << ", rewrite strategy " << rstrategy << "." << std::endl;
+  std::cerr << "Translating LPS to LTS with exploration strategy " << estrategy << ", rewrite strategy " << rstrategy << ", " << number_of_threads << " thread(s)." << std::endl;
   std::cerr << format << " FORMAT\n";
   LTSType result;
   lts::lts_type output_format = result.type();
   std::string outputfile = static_cast<std::string>(boost::unit_test::framework::current_test_case().p_name) + ".generatelts" + file_extension(output_format);
-  run_generatelts(stochastic_lpsspec, rstrategy, estrategy, output_format, outputfile, priority_action, use_projections);
+  run_generatelts(stochastic_lpsspec, rstrategy, estrategy, output_format, outputfile, priority_action, use_projections, number_of_threads);
   result.load(outputfile);
 
   BOOST_CHECK_EQUAL(result.num_states(), expected_states);
@@ -155,6 +159,22 @@ static void check_lps2lts_specification(const std::string& specification,
         check_lts<lts::lts_aut_t>("AUT", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
         check_lts<lts::lts_lts_t>("LTS", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
         check_lts<lts::lts_fsm_t>("FSM", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
+      }
+    }
+
+    // Multiple threads are only supported for breadth-first search. The output format is irrelevant here.
+    if constexpr (mcrl2::utilities::detail::GlobalThreadSafe)
+    {
+      for (std::size_t number_of_threads: {2, 4})
+      {
+        if (contains_probabilities)
+        {
+          check_lts<lts::probabilistic_lts_aut_t>("PROBABILISTIC AUT", lpsspec, rstrategy, lps::exploration_strategy::es_breadth, expected_states, expected_transitions, expected_labels, priority_action, use_projections, number_of_threads);
+        }
+        else
+        {
+          check_lts<lts::lts_aut_t>("AUT", lpsspec, rstrategy, lps::exploration_strategy::es_breadth, expected_states, expected_transitions, expected_labels, priority_action, use_projections, number_of_threads);
+        }
       }
     }
   }
@@ -276,6 +296,22 @@ BOOST_AUTO_TEST_CASE(test_confluence)
   );
   check_lps2lts_specification(spec, 4, 3, 3);
   check_lps2lts_specification(spec, 3, 2, 3, "tau");
+}
+
+// Every state has a tau-closure of 8 states (c1, c2, c3 in 0..1). With confluence reduction only the states with
+// c1 = c2 = c3 = 1 remain. Representatives are computed during the enumeration of the summation variable e.
+BOOST_AUTO_TEST_CASE(test_confluence_grid)
+{
+  std::string spec =
+    "act ctau; a, b: Nat;\n"
+    "proc P(x, y: Nat, c1, c2, c3: Nat) =\n"
+    "    (c1 < 2) -> ctau . P(c1 = c1 + 1)\n"
+    "  + (c2 < 2) -> ctau . P(c2 = c2 + 1)\n"
+    "  + (c3 < 2) -> ctau . P(c3 = c3 + 1)\n"
+    "  + sum e: Nat. (e < 3 && x < 4) -> a(e) . P(x = x + 1, c1 = 0, c2 = 0, c3 = 0)\n"
+    "  + sum e: Nat. (e < 3 && y < 4) -> b(e) . P(y = y + 1, c1 = 0, c2 = 0, c3 = 0);\n"
+    "init P(0, 0, 0, 0, 0);\n";
+  check_lps2lts_specification(spec, 25, 120, 7, "ctau");
 }
 
 // Issue #2018: an action called ctau must only be prioritised when confluence reduction is requested.
