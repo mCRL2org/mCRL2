@@ -231,7 +231,7 @@ class pbessolve_tool
         "Use case: First solve a PBES reduced by the pbesparelm tool, and then use "
         "the original PBES (provided as --original-pbes) to obtain the final solution. "
         "The original PBES MUST be provided in order to get the right result when "
-        "transformations have been applied."
+        "transformations have been applied. "
         "N.B. This has no effect when using --naive-counter-example-instantiation.");
   }
 
