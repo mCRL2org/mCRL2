@@ -193,8 +193,10 @@ protected:
   }
 
 public:
+  // Value-initialise the iterators, such that they can be compared to each other.
   elements_iterator()
-  : elements_iterator(Container())
+  : m_it()
+  , m_end()
   {}
 
   explicit elements_iterator(const Container& list)
