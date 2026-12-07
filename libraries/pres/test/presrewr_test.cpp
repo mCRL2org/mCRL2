@@ -27,9 +27,9 @@ using namespace mcrl2::pres_system;
 BOOST_AUTO_TEST_CASE(test_presrewr1)
 {
   std::string pres_text =
-    "sort Enum = struct e1 | e2;                           \n"
-    "pres mu X(n:Enum)=sup m1,m2:Enum.(X(m1) || X(m2)); \n"
-    "init X(e1);                                           \n"
+    "sort Enum = struct e1 | e2;\n"
+    "pres mu X(n:Enum)=sup m1,m2:Enum.(X(m1) || X(m2));\n"
+    "init X(e1);\n"
     ;
   pres p = txt2pres(pres_text);
   data::rewriter datar(p.data(), data::rewrite_strategy::jitty);
@@ -63,3 +63,23 @@ BOOST_AUTO_TEST_CASE(test_presrewr2)
   pres_rewrite(p, presr3);
   BOOST_CHECK(p.is_well_typed());
 }
+
+BOOST_AUTO_TEST_CASE(test_sum_without_bound_vars_over_pres_expression)
+{
+  std::string pres_text =
+    "sort Enum = struct e1 | e2;\n"
+    "pres mu X=true;"
+    "init X;\n"
+    ;
+  pres p = txt2pres(pres_text);
+  pres_expression e1 = parse_pres_expression("val(1)", p, data::variable_list());
+  pres_expression e2 = parse_pres_expression("val(2)", p, data::variable_list());
+  data::variable v("x",data::sort_bool::bool_());
+  pres_expression e_optimized = optimized_sum(data::variable_list({v}),atermpp::down_cast<sum>(e1));
+  BOOST_CHECK_EQUAL(down_cast<sum>(e_optimized).variables().size(),1); // v is not removed..
+  data::rewriter datar(p.data(), data::rewrite_strategy::jitty);
+  enumerate_quantifiers_rewriter presr1(datar, p.data(), pbes_system::enumerate_quantifiers_mode::expand_infinite_sorts);
+  e_optimized=pres_rewrite(e_optimized, presr1);
+  BOOST_CHECK_EQUAL(e_optimized,e2);
+}
+
