@@ -42,6 +42,222 @@ bool is_one(const data_expression& x)
 #endif
 }
 
+#ifdef MCRL2_ENABLE_MACHINENUMBERS
+// Check that the argument, a machine word, is 0.
+inline bool is_zero_word(const data_expression& w)
+{
+  return (is_machine_number(w) && atermpp::down_cast<machine_number>(w).value() == 0)
+         || sort_machine_word::is_zero_word_function_symbol(w);
+}
+
+// Check that the argument, a machine word, is the largest word 2^64 - 1.
+inline bool is_max_word(const data_expression& w)
+{
+  return (is_machine_number(w)
+           && atermpp::down_cast<machine_number>(w).value() == std::numeric_limits<std::size_t>::max())
+         || sort_machine_word::is_max_word_function_symbol(w);
+}
+
+// The constant 2^64 of sort Pos, the base of the digit terms.
+inline data_expression machine_number_base()
+{
+  return sort_pos::most_significant_digit_pos(machine_number(std::numeric_limits<std::size_t>::max()));
+}
+
+// For a constant c of sort Pos, the constant c - 1 of sort Nat. The two have the same digits, as
+// @most_significant_digit_pos(w) = w + 1 and @most_significant_digit_nat(w) = w, and
+// @concat_digit_pos(p,w) = p * 2^64 + w + 1 and @concat_digit_nat(p,w) = p * 2^64 + w.
+inline data_expression positive_constant_minus_one(const data_expression& c)
+{
+  assert(sort_pos::is_positive_constant(c));
+  if (sort_pos::is_most_significant_digit_pos_application(c))
+  {
+    return sort_nat::most_significant_digit_nat(sort_pos::arg(c));
+  }
+  return sort_nat::concat_digit_nat(sort_pos::arg1(c), sort_pos::arg2(c));
+}
+
+// For a constant c of sort Nat, the constant c + 1 of sort Pos, with the same digits as c.
+inline data_expression natural_constant_plus_one(const data_expression& c)
+{
+  assert(sort_nat::is_natural_constant(c));
+  if (sort_nat::is_most_significant_digit_nat_application(c))
+  {
+    return sort_pos::most_significant_digit_pos(sort_nat::arg(c));
+  }
+  return sort_pos::concat_digit_pos(sort_nat::arg1(c), sort_nat::arg2(c));
+}
+
+// Check that x is an application of succ: Nat -> Pos.
+inline bool is_succ_of_nat_application(const data_expression& x)
+{
+  return sort_nat::is_succ_application(x) && atermpp::down_cast<application>(x)[0].sort() == sort_nat::nat();
+}
+
+// max(0, x - y) of sort Nat, for x and y both of sort Nat or both of sort Pos.
+inline data_expression truncated_minus(const data_expression& x, const data_expression& y)
+{
+  return sort_int::maximum(sort_nat::nat(0), sort_int::minus(x, y));
+}
+
+// x div m and x mod m for an internal divisor m of sort Nat. If m is Pos2Nat(p), the user divisor p is used; if m is a
+// nonzero constant, the Pos constant with the same value. Otherwise m may be 0, and the term distinguishes that case:
+// @div_nat(x,0) = 0 and @mod_nat(x,0) = x.
+inline data_expression div_or_mod_with_nat_divisor(const data_expression& x, const data_expression& m, bool is_div)
+{
+  data_expression divisor;
+  if (sort_nat::is_pos2nat_application(m))
+  {
+    divisor = sort_nat::arg(m);
+  }
+  else if (sort_nat::is_natural_constant(m) && sort_nat::natural_constant_as_string(m) != "0")
+  {
+    divisor = sort_pos::pos(sort_nat::natural_constant_as_string(m));
+  }
+  else
+  {
+    const data_expression nat_divisor = sort_nat::nat2pos(m);
+    return if_(equal_to(m, sort_nat::nat(0)),
+      is_div ? sort_nat::nat(0) : x,
+      is_div ? sort_nat::div(x, nat_divisor) : sort_nat::mod(x, nat_divisor));
+  }
+  return is_div ? sort_nat::div(x, divisor) : sort_nat::mod(x, divisor);
+}
+
+/// \brief A user-level term with the same value as x, if x is an application of an internal mapping of the
+///        machine-number representation that can occur in the normal form of an open term.
+/// \details Printing uses this term, so that such normal forms are printed in user syntax, and the precedence of x
+///          is that of this term. The arguments keep the order in which they occur in x. The cases are:
+///          - @succ_pos(p) -> p + 1 and @succ_nat(n) -> n + 1;
+///          - @equals_zero(n) -> n == 0;
+///          - @times_digit(p,w) -> p * (w + 1), @times_base(p) -> p * 2^64 and @plus_shift(p,q) -> p * 2^64 + q;
+///          - @times_overflow(p,v,c) -> p * v + c, for a constant word v >= 1, leaving out + c if c = 0;
+///          - @div_nat(x,m) and @mod_nat(x,m) -> x div m and x mod m (see div_or_mod_with_nat_divisor);
+///          - @monus_pos(p,q) -> max(0, p - q), where succ(m) as an argument becomes m and then a constant c as the
+///            other argument becomes c - 1;
+///          - succ(x + pred(p)) -> x + p and succ(x + c) -> x + (c + 1) for a constant c, with succ: Nat -> Pos;
+///          - if(@equals_one(p), 2^64, @concat_digit_pos(@pospred(p), 2^64 - 1)) -> p * 2^64;
+///          - if(pred(p) < n, Nat2Pos(n), p) -> max(p, n) and if(c < n, Nat2Pos(n), c + 1) -> max(c + 1, n) for a
+///            constant c, from max(p,n) = if(<(pred(p),n),Nat2Pos(n),p).
+/// \return The user-level term, or std::nullopt if x is not one of these cases.
+inline std::optional<data_expression> machine_number_user_term(const application& x)
+{
+  if (sort_pos::is_succpos_application(x))
+  {
+    return sort_pos::plus(sort_pos::arg(x), sort_pos::pos(1));
+  }
+  if (sort_nat::is_succ_nat_application(x))
+  {
+    return sort_nat::plus(sort_nat::arg(x), sort_pos::pos(1));
+  }
+  if (sort_nat::is_equals_zero_application(x))
+  {
+    return equal_to(sort_nat::arg(x), sort_nat::nat(0));
+  }
+  if (sort_pos::is_times_digit_application(x))
+  {
+    return sort_pos::times(sort_pos::arg1(x), sort_pos::most_significant_digit_pos(sort_pos::arg2(x)));
+  }
+  if (sort_pos::is_times_base_application(x))
+  {
+    return sort_pos::times(sort_pos::arg(x), machine_number_base());
+  }
+  if (sort_pos::is_plus_shift_application(x))
+  {
+    return sort_pos::plus(sort_pos::times(sort_pos::left(x), machine_number_base()), sort_pos::right(x));
+  }
+  if (sort_pos::is_times_overflow_application(x))
+  {
+    const data_expression& v = sort_pos::arg2(x);
+    const data_expression& c = sort_pos::arg3(x);
+    if (!is_machine_number(v) || atermpp::down_cast<machine_number>(v).value() == 0)
+    {
+      return std::nullopt;
+    }
+    const data_expression product = sort_pos::times(sort_pos::arg1(x),
+      sort_pos::most_significant_digit_pos(machine_number(atermpp::down_cast<machine_number>(v).value() - 1)));
+    if (is_zero_word(c))
+    {
+      return product;
+    }
+    return sort_nat::plus(product, sort_nat::most_significant_digit_nat(c));
+  }
+  if (sort_nat::is_div_nat_application(x))
+  {
+    return div_or_mod_with_nat_divisor(sort_nat::left(x), sort_nat::right(x), true);
+  }
+  if (sort_nat::is_mod_nat_application(x))
+  {
+    return div_or_mod_with_nat_divisor(sort_nat::left(x), sort_nat::right(x), false);
+  }
+  if (sort_nat::is_monus_pos_application(x))
+  {
+    const data_expression& p = sort_nat::left(x);
+    const data_expression& q = sort_nat::right(x);
+    const bool p_is_succ = is_succ_of_nat_application(p);
+    const bool q_is_succ = is_succ_of_nat_application(q);
+    if (p_is_succ && q_is_succ)
+    {
+      return truncated_minus(sort_nat::arg(p), sort_nat::arg(q));
+    }
+    if (p_is_succ && sort_pos::is_positive_constant(q))
+    {
+      return truncated_minus(sort_nat::arg(p), positive_constant_minus_one(q));
+    }
+    if (sort_pos::is_positive_constant(p) && q_is_succ)
+    {
+      return truncated_minus(positive_constant_minus_one(p), sort_nat::arg(q));
+    }
+    return truncated_minus(p, q);
+  }
+  if (is_succ_of_nat_application(x))
+  {
+    const data_expression& y = sort_nat::arg(x);
+    if (sort_nat::is_plus_application(y) && y.sort() == sort_nat::nat())
+    {
+      const data_expression& y1 = sort_nat::left(y);
+      const data_expression& y2 = sort_nat::right(y);
+      if (sort_nat::is_pred_application(y2) && sort_nat::arg(y2).sort() == sort_pos::pos())
+      {
+        return sort_nat::plus(y1, sort_nat::arg(y2));
+      }
+      if (sort_nat::is_natural_constant(y2))
+      {
+        return sort_nat::plus(y1, natural_constant_plus_one(y2));
+      }
+    }
+    return std::nullopt;
+  }
+  if (is_if_application(x))
+  {
+    const data_expression& condition = x[0];
+    const data_expression& then_case = x[1];
+    const data_expression& else_case = x[2];
+    if (sort_pos::is_equals_one_application(condition) && sort_pos::is_most_significant_digit_pos_application(then_case)
+        && is_max_word(sort_pos::arg(then_case)) && sort_pos::is_concat_digit_pos_application(else_case)
+        && sort_pos::is_pos_predecessor_application(sort_pos::arg1(else_case))
+        && sort_pos::arg(sort_pos::arg1(else_case)) == sort_pos::arg(condition)
+        && is_max_word(sort_pos::arg2(else_case)))
+    {
+      return sort_pos::times(sort_pos::arg(condition), machine_number_base());
+    }
+    // if(pred(p) < n, Nat2Pos(n), p) and if(c < n, Nat2Pos(n), c + 1) for a constant c: max(p, n) and max(c + 1, n).
+    if (data::is_less_application(condition) && sort_nat::is_nat2pos_application(then_case))
+    {
+      const data_expression& bound = atermpp::down_cast<application>(condition)[0];
+      const data_expression& n = atermpp::down_cast<application>(condition)[1];
+      if (sort_nat::arg(then_case) == n && n.sort() == sort_nat::nat()
+          && ((sort_nat::is_pred_application(bound) && sort_nat::arg(bound) == else_case)
+              || (sort_nat::is_natural_constant(bound) && natural_constant_plus_one(bound) == else_case)))
+      {
+        return sort_nat::maximum(else_case, n);
+      }
+    }
+  }
+  return std::nullopt;
+}
+#endif // MCRL2_ENABLE_MACHINENUMBERS
+
 inline
 bool is_numeric_cast(const data_expression& x)
 {
@@ -307,6 +523,19 @@ int precedence(const data_expression& x);
 inline
 int precedence(const application& x)
 {
+#ifdef MCRL2_ENABLE_MACHINENUMBERS
+  // Internal mappings that are printed as a user-level term have the precedence of that term.
+  if (const std::optional<data_expression> user_term = detail::machine_number_user_term(x); user_term)
+  {
+    return precedence(*user_term);
+  }
+  // A digit term that is not a constant is printed as a sum, such as N* (p) + w + 1.
+  if ((sort_pos::is_concat_digit_pos_application(x) && !sort_pos::is_positive_constant(x))
+      || (sort_nat::is_concat_digit_nat_application(x) && !sort_nat::is_natural_constant(x)))
+  {
+    return 10;
+  }
+#endif
   // N.B. this code should match printing of a creal
   if (sort_real::is_creal_application(x))
   {
@@ -1542,6 +1771,16 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
   {
     derived().enter(x);
 
+#ifdef MCRL2_ENABLE_MACHINENUMBERS
+    // Internal mappings of the machine-number representation that have a user-level equivalent.
+    if (const std::optional<data_expression> user_term = detail::machine_number_user_term(x); user_term)
+    {
+      derived().apply(*user_term);
+      derived().leave(x);
+      return;
+    }
+#endif
+
     //-------------------------------------------------------------------//
     //                            bool
     //-------------------------------------------------------------------//
@@ -1986,9 +2225,17 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
       derived().print(max_machine_number_string() + "* (");
       derived().apply(sort_pos::arg1(x));
       derived().print(") + ");
-      // The word w stands for the digit w + 1.
-      derived().apply(sort_pos::arg2(x));
-      derived().print(" + 1");
+      // The word w stands for the digit w + 1; for a constant w, print that digit.
+      const data_expression& w = sort_pos::arg2(x);
+      if (is_machine_number(w))
+      {
+        derived().print(data::sort_pos::positive_constant_as_string(sort_pos::most_significant_digit_pos(w)));
+      }
+      else
+      {
+        derived().apply(w);
+        derived().print(" + 1");
+      }
     }
     else if (sort_pos::is_equals_one_application(x))
     {

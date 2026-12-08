@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -13,6 +13,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include "mcrl2/data/detail/parse_substitution.h"
+#include "mcrl2/data/detail/rewrite_strategies.h"
 #include "mcrl2/lps/detail/specification_property_map.h"
 #include "mcrl2/lps/one_point_rule_rewrite.h"
 #include "mcrl2/lps/parse.h"
@@ -216,6 +217,36 @@ void test_one_point_rule_rewriter()
   std::string result = utilities::trim_copy(lps::pp(lpsspec));
   BOOST_CHECK(result == expected_result);
 }
+
+#ifdef MCRL2_ENABLE_MACHINENUMBERS
+// Rewriting an LPS with open number expressions prints them in user syntax, as lpsrewr does. Without machine
+// numbers the rewrite rules differ, and the normal forms with them.
+BOOST_AUTO_TEST_CASE(test_lps_rewriter_prints_numbers)
+{
+  const std::string src = "act  a: Nat;\n"
+                          "     b: Pos;\n"
+                          "\n"
+                          "proc P(n: Nat, p: Pos) =\n"
+                          "       (n < 10) ->\n"
+                          "         a(n mod 2) .\n"
+                          "         P(n = n div 2, p = p * 2)\n"
+                          "     + (p < 100) ->\n"
+                          "         b(p) .\n"
+                          "         P(n = n + 1, p = p * 1)\n"
+                          "     + delta;\n"
+                          "\n"
+                          "init P(5, 3);";
+
+  for (const data::rewrite_strategy strategy: data::detail::get_test_rewrite_strategies(false))
+  {
+    specification lpsspec = parse_linear_process_specification(src);
+    data::rewriter R(lpsspec.data(), strategy);
+    lps::rewrite(lpsspec, R);
+    const std::string result = utilities::trim_copy(lps::pp(lpsspec));
+    BOOST_CHECK_MESSAGE(result == src, "strategy " << strategy << ": the result is\n" << result);
+  }
+}
+#endif // MCRL2_ENABLE_MACHINENUMBERS
 
 BOOST_AUTO_TEST_CASE(test_main)
 {

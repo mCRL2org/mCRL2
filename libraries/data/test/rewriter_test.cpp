@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -12,10 +12,15 @@
 #define BOOST_TEST_MODULE rewriter_test
 #include "mcrl2/data/detail/one_point_rule_preprocessor.h"
 #include "mcrl2/data/detail/parse_substitution.h"
+#include "mcrl2/data/detail/rewrite_strategies.h"
 #include "mcrl2/data/detail/test_rewriters.h"
 #include "mcrl2/data/print.h"
+#include "mcrl2/data/replace.h"
 #include "mcrl2/data/rewriter.h"
 #include "mcrl2/data/rewriters/simplify_rewriter.h"
+#include "mcrl2/data/substitutions/mutable_map_substitution.h"
+
+#include <random>
 
 #include <boost/test/included/unit_test.hpp>
 
@@ -263,4 +268,298 @@ BOOST_AUTO_TEST_CASE(test_subtraction_of_bags)
   test_expressions(R, expr1, expr2, "", data_spec, sigma);
 }
 
+#ifdef MCRL2_ENABLE_MACHINENUMBERS
+namespace
+{
 
+const std::string machine_number_variables = "x, y: Nat; p, q: Pos; i, j: Int;";
+
+std::vector<variable> machine_number_variable_vector(const data_specification& spec)
+{
+  std::vector<variable> result;
+  parse_variables(machine_number_variables, std::back_inserter(result), spec);
+  return result;
+}
+
+// A data specification with Pos, Nat and Int.
+data_specification machine_number_specification()
+{
+  data_specification result;
+  result.add_context_sort(sort_int::int_());
+  return result;
+}
+
+std::string rewrite_and_print(const std::string& text, const rewriter& R, const data_specification& spec)
+{
+  const std::vector<variable> variables = machine_number_variable_vector(spec);
+  return pp(R(parse_data_expression(text, variables, spec)));
+}
+
+// Open terms: every user mapping of Pos, Nat and Int applied to variables only, and to one variable and one
+// constant around the word boundary, in both orders. exp with an open base and an exponent of at least 2^64 - 1 is
+// left out, as its normal form is a huge product.
+std::vector<std::string> machine_number_open_terms()
+{
+  const std::vector<std::string> variables = {"x", "y", "p", "q", "i", "j"};
+  const std::vector<std::string> constants
+    = {"0", "1", "2", "18446744073709551615", "18446744073709551616", "18446744073709551617"};
+  const std::vector<std::string> unary
+    = {"succ", "pred", "abs", "sqrt", "Pos2Nat", "Nat2Pos", "Nat2Int", "Int2Nat", "Pos2Int", "Int2Pos"};
+  const std::vector<std::string> infix = {"+", "-", "*", "div", "mod", "==", "<", "<=", ">", ">="};
+  const std::vector<std::string> prefix = {"max", "min", "exp"};
+  const auto binary = [&](const std::string& a, const std::string& b, bool with_exp, std::vector<std::string>& out)
+  {
+    for (const std::string& op: infix)
+    {
+      out.push_back(a + " " + op + " " + b);
+    }
+    for (const std::string& f: prefix)
+    {
+      if (f != "exp" || with_exp)
+      {
+        out.push_back(f + "(" + a + ", " + b + ")");
+      }
+    }
+  };
+
+  std::vector<std::string> result;
+  for (const std::string& v: variables)
+  {
+    for (const std::string& f: unary)
+    {
+      result.push_back(f + "(" + v + ")");
+    }
+    result.push_back("-" + v);
+  }
+  for (const std::string& a: variables)
+  {
+    for (const std::string& b: variables)
+    {
+      binary(a, b, true, result);
+    }
+  }
+  for (const std::string& v: variables)
+  {
+    for (const std::string& c: constants)
+    {
+      binary(v, c, c.size() < 4, result);
+      binary(c, v, true, result);
+    }
+  }
+  return result;
+}
+
+// Check that s1 is s2 or one of its subsorts in Pos, Nat, Int.
+bool is_numeric_subsort(const sort_expression& s1, const sort_expression& s2)
+{
+  const std::vector<sort_expression> order = {sort_pos::pos(), sort_nat::nat(), sort_int::int_()};
+  const std::vector<sort_expression>::const_iterator i1 = std::find(order.begin(), order.end(), s1);
+  const std::vector<sort_expression>::const_iterator i2 = std::find(order.begin(), order.end(), s2);
+  return s1 == s2 || (i1 != order.end() && i2 != order.end() && i1 <= i2);
+}
+
+// A closed value of sort s: a word boundary or a small random number, or only a small one if small is true.
+data_expression random_value(const sort_expression& s, std::mt19937_64& generator, bool small)
+{
+  const std::vector<std::string> boundaries
+    = {"0", "1", "2", "18446744073709551615", "18446744073709551616", "18446744073709551617"};
+  const std::size_t k = generator() % (2 * boundaries.size());
+  std::string value = small || k >= boundaries.size() ? std::to_string(generator() % (small ? 4 : 20)) : boundaries[k];
+  if (s == sort_pos::pos())
+  {
+    return sort_pos::pos(value == "0" ? "1" : value);
+  }
+  if (s == sort_nat::nat())
+  {
+    return sort_nat::nat(value);
+  }
+  assert(s == sort_int::int_());
+  return sort_int::int_(generator() % 2 == 0 && value != "0" ? "-" + value : value);
+}
+
+} // namespace
+
+// The normal forms of open terms are printed in user syntax, with the operands in the order of the internal term.
+BOOST_AUTO_TEST_CASE(machine_number_open_normal_forms)
+{
+  const data_specification spec = machine_number_specification();
+  const std::vector<std::pair<std::string, std::string>> cases = {
+    {"x div 2", "x div 2"},
+    {"x mod 2", "x mod 2"},
+    {"x div p", "x div p"},
+    {"x mod p", "x mod p"},
+    {"x + 1", "x + 1"},
+    {"x + 2", "x + 2"},
+    {"x + p", "x + p"},
+    {"p + x", "x + p"},
+    {"p + 0", "0 + p"},
+    {"p * 1", "p * 1"},
+    {"p * 2", "p * 2"},
+    {"p * 18446744073709551616", "p * 18446744073709551616"},
+    {"succ(p)", "p + 1"},
+    {"pred(x)", "if(x == 0, -1, max(0,x - 1))"},
+    {"p - 1", "max(0, p - 1)"},
+    {"x - y", "x - y"},
+    {"max(p, x)", "max(p, x)"},
+    {"max(x, p)", "max(p, x)"},
+    {"max(x, 1)", "max(1, x)"},
+  };
+  for (const data::rewrite_strategy strategy: data::detail::get_test_rewrite_strategies(false))
+  {
+    const rewriter R(spec, strategy);
+    for (const auto& [text, expected]: cases)
+    {
+      const std::string printed = rewrite_and_print(text, R, spec);
+      BOOST_CHECK_MESSAGE(printed == expected,
+        "strategy " << strategy << ": " << text << " is printed as " << printed << ", expected " << expected);
+    }
+  }
+}
+
+// For every open term t, the printed normal form s of t contains no internal mapping, s can be parsed back into a
+// term t' of the same sort or a subsort, and t and t' have the same value for closed substitutions.
+BOOST_AUTO_TEST_CASE(machine_number_printed_normal_forms_have_the_same_value)
+{
+  const data_specification spec = machine_number_specification();
+  const std::vector<variable> variables = machine_number_variable_vector(spec);
+  for (const data::rewrite_strategy strategy: data::detail::get_test_rewrite_strategies(false))
+  {
+    const rewriter R(spec, strategy);
+    std::mt19937_64 generator(20261205);
+    std::size_t number_of_terms = 0;
+    for (const std::string& text: machine_number_open_terms())
+    {
+      data_expression t;
+      try
+      {
+        t = parse_data_expression(text, variables, spec);
+      }
+      catch (const mcrl2::runtime_error&)
+      {
+        continue; // The operands do not fit the mapping, such as x div y with y: Nat.
+      }
+      ++number_of_terms;
+      const std::string printed = pp(R(t));
+      BOOST_CHECK_MESSAGE(printed.find('@') == std::string::npos,
+        "strategy " << strategy << ": " << text << " is printed as " << printed);
+      data_expression t_printed;
+      try
+      {
+        t_printed = parse_data_expression(printed, variables, spec);
+      }
+      catch (const mcrl2::runtime_error& e)
+      {
+        BOOST_ERROR("strategy " << strategy << ": " << text << " is printed as " << printed
+                                << ", which cannot be parsed: " << e.what());
+        continue;
+      }
+      // Numeric casts such as Pos2Nat are not printed, so the parsed term may have a smaller sort.
+      BOOST_CHECK_MESSAGE(is_numeric_subsort(t_printed.sort(), t.sort()),
+        "strategy " << strategy << ": " << text << " of sort " << t.sort() << " is printed as " << printed
+                    << ", which is parsed with sort " << t_printed.sort());
+      // exp gets small arguments, as its value grows quickly.
+      const bool small = text.starts_with("exp(");
+      for (int k = 0; k < 3; ++k)
+      {
+        mutable_map_substitution<> sigma;
+        for (const variable& v: variables)
+        {
+          sigma[v] = random_value(v.sort(), generator, small);
+        }
+        const std::string value = pp(R(t, sigma));
+        const std::string value_printed = pp(R(t_printed, sigma));
+        BOOST_CHECK_MESSAGE(value == value_printed,
+          "strategy " << strategy << ": " << text << " is printed as " << printed << "; with " << sigma
+                      << " the values are " << value << " and " << value_printed);
+      }
+    }
+    BOOST_TEST_MESSAGE("strategy " << strategy << ": " << number_of_terms << " terms");
+    BOOST_CHECK(number_of_terms > 1000);
+  }
+}
+// Each printing case for an internal term preserves the value: the printed form of an internal term t, built directly,
+// is parsed back into t', and t and t' have the same value for closed substitutions.
+BOOST_AUTO_TEST_CASE(machine_number_printed_internal_terms_have_the_same_value)
+{
+  const data_specification spec = machine_number_specification();
+  const variable p("p", sort_pos::pos());
+  const variable q("q", sort_pos::pos());
+  const variable n("n", sort_nat::nat());
+  const variable m("m", sort_nat::nat());
+  const std::vector<variable> variables = {p, q, n, m};
+  const machine_number zero(0);
+  const machine_number four(4);
+  const machine_number max(std::numeric_limits<std::size_t>::max());
+  const std::vector<data_expression> terms = {
+    sort_pos::concat_digit_pos(p, zero),
+    sort_pos::concat_digit_pos(p, max),
+    sort_nat::concat_digit_nat(p, zero),
+    sort_nat::concat_digit_nat(p, max),
+    sort_pos::times(sort_pos::concat_digit_pos(p, zero), q),
+    sort_pos::succpos(p),
+    sort_nat::succ_nat(n),
+    sort_nat::equals_zero(n),
+    sort_pos::times_digit(p, four),
+    sort_pos::times_digit(p, max),
+    sort_pos::times_base(p),
+    sort_pos::plus_shift(p, q),
+    sort_pos::times_overflow(p, four, zero),
+    sort_pos::times_overflow(p, four, machine_number(3)),
+    sort_pos::times_overflow(p, max, max),
+    if_(sort_pos::equals_one(p),
+      sort_pos::most_significant_digit_pos(max),
+      sort_pos::concat_digit_pos(sort_pos::pos_predecessor(p), max)),
+    sort_nat::div_nat(n, sort_nat::pos2nat(p)),
+    sort_nat::div_nat(n, sort_nat::nat(2)),
+    sort_nat::div_nat(n, m),
+    sort_nat::mod_nat(n, sort_nat::pos2nat(p)),
+    sort_nat::mod_nat(n, sort_nat::nat(2)),
+    sort_nat::mod_nat(n, m),
+    sort_nat::times(sort_nat::div_nat(n, sort_nat::nat(2)), m),
+    sort_nat::monus_pos(p, q),
+    sort_nat::monus_pos(sort_nat::succ(n), sort_nat::succ(m)),
+    sort_nat::monus_pos(sort_nat::succ(n), sort_pos::pos(3)),
+    sort_nat::monus_pos(sort_pos::pos(3), sort_nat::succ(n)),
+    sort_nat::succ(sort_nat::plus(n, sort_nat::pred(p))),
+    sort_nat::succ(sort_nat::plus(n, sort_nat::nat(0))),
+    sort_nat::succ(sort_nat::plus(n, sort_nat::most_significant_digit_nat(max))),
+    if_(less(sort_nat::pred(p), n), sort_nat::nat2pos(n), p),
+    if_(less(sort_nat::nat(2), n), sort_nat::nat2pos(n), sort_pos::pos(3)),
+  };
+  for (const data::rewrite_strategy strategy: data::detail::get_test_rewrite_strategies(false))
+  {
+    const rewriter R(spec, strategy);
+    std::mt19937_64 generator(20261206);
+    for (const data_expression& t: terms)
+    {
+      const std::string printed = pp(t);
+      data_expression t_printed;
+      try
+      {
+        t_printed = parse_data_expression(printed, variables, spec);
+      }
+      catch (const mcrl2::runtime_error& e)
+      {
+        BOOST_ERROR(printed << " cannot be parsed: " << e.what());
+        continue;
+      }
+      BOOST_CHECK_MESSAGE(is_numeric_subsort(t_printed.sort(), t.sort()),
+        printed << " is parsed with sort " << t_printed.sort() << " instead of " << t.sort());
+      for (int k = 0; k < 20; ++k)
+      {
+        mutable_map_substitution<> sigma;
+        for (const variable& v: variables)
+        {
+          sigma[v] = R(random_value(v.sort(), generator, false));
+        }
+        // The internal term is not a normal form, so its value is that of the term with the substitution applied.
+        const std::string value = pp(R(replace_variables(t, sigma)));
+        const std::string value_printed = pp(R(t_printed, sigma));
+        BOOST_CHECK_MESSAGE(value == value_printed,
+          "strategy " << strategy << ": " << printed << " with " << sigma << " has value " << value_printed
+                      << " instead of " << value);
+      }
+    }
+  }
+}
+#endif // MCRL2_ENABLE_MACHINENUMBERS
