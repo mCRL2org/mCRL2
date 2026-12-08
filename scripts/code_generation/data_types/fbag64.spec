@@ -73,7 +73,7 @@ eqn  ==(@fbag_cons(d, p, b), {:})  =  false;
      less_total(e, d)  ->  @fbag_insert(d, p, @fbag_cons(e, q, b))  =  @fbag_cons(e, q, @fbag_insert(d, p, b));
 %     @fbag_cinsert(d, @c0, b)  =  b;
 %     @fbag_cinsert(d, Pos2Nat(p), b)  =  @fbag_insert(d, p, b);
-     @fbag_cinsert(d, n, b)  =  if(==(n,@most_significant_digitNat(@zero_word)), b, @fbag_insert(d, Nat2Pos(n), b));
+     @fbag_cinsert(d, n, b)  =  if(==(n,@most_significant_digit_nat(@zero_word)), b, @fbag_insert(d, Nat2Pos(n), b));
      count(d, {:})  =  @c0;
      count(d, @fbag_cons(d, p, b))  =  Pos2Nat(p);
      less_total(d, e)  ->  count(d, @fbag_cons(e, p, b))  =  @c0;

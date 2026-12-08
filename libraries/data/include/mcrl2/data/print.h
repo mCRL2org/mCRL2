@@ -30,9 +30,11 @@ bool is_one(const data_expression& x)
 {
   assert(x.sort() == sort_pos::pos());
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
-  return (sort_pos::is_most_significant_digit_application(x) &&
-          (( is_machine_number(sort_pos::arg(x)) && atermpp::down_cast<machine_number>(sort_pos::arg(x)).value() == 1) ||
-           (  sort_machine_word::is_one_word_function_symbol(sort_pos::arg(x))))
+  // The word w stands for the digit w + 1, so 1 is @most_significant_digit_pos(0).
+  return (sort_pos::is_most_significant_digit_pos_application(x) &&
+          (( is_machine_number(sort_pos::arg(x)) &&
+             atermpp::down_cast<machine_number>(sort_pos::arg(x)).value() == 0) ||
+           (  sort_machine_word::is_zero_word_function_symbol(sort_pos::arg(x))))
          ) ||
          sort_pos::is_c1_function_symbol(x);
 #else
@@ -1972,16 +1974,21 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
     {
       derived().print(data::sort_pos::positive_constant_as_string(x));
     }
-    else if (sort_pos::is_most_significant_digit_application(x))
+    else if (sort_pos::is_most_significant_digit_pos_application(x))
     {
+      // The word w stands for the digit w + 1.
+      derived().print("(");
       derived().apply(sort_pos::arg(x));
+      derived().print(" + 1)");
     }
-    else if (sort_pos::is_concat_digit_application(x))
+    else if (sort_pos::is_concat_digit_pos_application(x))
     {
       derived().print(max_machine_number_string() + "* (");
       derived().apply(sort_pos::arg1(x));
       derived().print(") + ");
+      // The word w stands for the digit w + 1.
       derived().apply(sort_pos::arg2(x));
+      derived().print(" + 1");
     }
     else if (sort_pos::is_equals_one_application(x))
     {
@@ -2128,7 +2135,7 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
     {
       derived().apply(sort_nat::arg(x));
     }   
-    else if (sort_nat::is_concat_digit_application(x))
+    else if (sort_nat::is_concat_digit_nat_application(x))
     { 
       derived().print("(" + max_machine_number_string() + "*");
       derived().apply(sort_nat::arg1(x));
