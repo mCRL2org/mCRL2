@@ -84,14 +84,15 @@ eqn ==(@cInt(m),@cInt(n)) = ==(m,n);
     abs(@cNeg(p)) = Pos2Nat(p);
     -(p) = @cNeg(p);
     -(@c0) = @cInt(@c0);
-%    -(n) = if(@equals_zero(n),@cInt(@most_significant_digitNat(@zero_word)),@cNeg(Nat2Pos(n)));
-    @equals_zero(n) -> -(n) = @cInt(@most_significant_digitNat(@zero_word));
+%    -(n) = if(@equals_zero(n),@cInt(@most_significant_digit_nat(@zero_word)),@cNeg(Nat2Pos(n)));
+    @equals_zero(n) -> -(n) = @cInt(@most_significant_digit_nat(@zero_word));
     @not_equals_zero(n) -> -(n) = @cNeg(Nat2Pos(n));
     -(@cInt(n)) = -(n);
     -(@cNeg(p)) = @cInt(Pos2Nat(p));
     succ(@cInt(n)) = @cInt(@succ_nat(n));  
     succ(@cNeg(p)) = -(pred(p));
-    pred(n) = if(@equals_zero(n), @cNeg(@most_significant_digit(@one_word)), @cInt(@natpred(n)));  
+% The 1 of Pos is @most_significant_digit_pos(@zero_word).
+    pred(n) = if(@equals_zero(n), @cNeg(@most_significant_digit_pos(@zero_word)), @cInt(@natpred(n)));
     pred(@cInt(n)) = pred(n);
     pred(@cNeg(p)) = @cNeg(succ(p));
     +(@cInt(m),@cInt(n)) = @cInt(+(m,n));

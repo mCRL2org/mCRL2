@@ -1326,13 +1326,13 @@ namespace mcrl2::data::sort_int
         {
           target_sort = int_();
         }
-        else if (s0 == sort_pos::pos() && s1 == sort_nat::nat())
-        {
-          target_sort = sort_pos::pos();
-        }
         else if (s0 == sort_nat::nat() && s1 == sort_nat::nat())
         {
           target_sort = sort_nat::nat();
+        }
+        else if (s0 == sort_pos::pos() && s1 == sort_nat::nat())
+        {
+          target_sort = sort_pos::pos();
         }
         else
         {
@@ -1352,7 +1352,7 @@ namespace mcrl2::data::sort_int
         if (is_function_symbol(e))
         {
           const function_symbol& f = atermpp::down_cast<function_symbol>(e);
-          return f.name() == exp_name() && atermpp::down_cast<function_sort>(f.sort()).domain().size() == 2 && (f == exp(int_(), sort_nat::nat()) || f == exp(sort_pos::pos(), sort_nat::nat()) || f == exp(sort_nat::nat(), sort_nat::nat()));
+          return f.name() == exp_name() && atermpp::down_cast<function_sort>(f.sort()).domain().size() == 2 && (f == exp(int_(), sort_nat::nat()) || f == exp(sort_nat::nat(), sort_nat::nat()) || f == exp(sort_pos::pos(), sort_nat::nat()));
         }
         return false;
       }
@@ -1567,7 +1567,7 @@ namespace mcrl2::data::sort_int
         result.emplace_back(variable_list({vp}), negate(cneg(vp)), cint(sort_nat::pos2nat(vp)));
         result.emplace_back(variable_list({vn}), succ(cint(vn)), cint(sort_nat::succ_nat(vn)));
         result.emplace_back(variable_list({vp}), succ(cneg(vp)), negate(pred(vp)));
-        result.emplace_back(variable_list({vn}), pred(vn), if_(sort_nat::equals_zero(vn), cneg(sort_pos::most_significant_digit(sort_machine_word::one_word())), cint(sort_nat::natpred(vn))));
+        result.emplace_back(variable_list({vn}), pred(vn), if_(sort_nat::equals_zero(vn), cneg(sort_pos::most_significant_digit_pos(sort_machine_word::zero_word())), cint(sort_nat::natpred(vn))));
         result.emplace_back(variable_list({vn}), pred(cint(vn)), pred(vn));
         result.emplace_back(variable_list({vp}), pred(cneg(vp)), cneg(succ(vp)));
         result.emplace_back(variable_list({vm, vn}), plus(cint(vm), cint(vn)), cint(plus(vm, vn)));

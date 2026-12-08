@@ -282,6 +282,11 @@ inline std::vector< size_t > number_string_to_vector_number(const std::string& s
 
 // The functions below are the only places that know how numbers are represented as digit terms.
 // A number vector holds the words of a number in base 2^64, least significant word first.
+//
+// Pos is represented in bijective base 2^64: @most_significant_digit_pos(w) is w + 1 and
+// @concat_digit_pos(p, w) is p * 2^64 + w + 1. Nat is @most_significant_digit_nat(w), which is w, or
+// @concat_digit_nat(p, w), which is p * 2^64 + w with a high part p of sort Pos. Every number has
+// exactly one digit term.
 
 /// \brief Removes the most significant words of a number vector that are zero.
 inline void remove_leading_zero_words(std::vector<std::size_t>& v)
@@ -292,11 +297,43 @@ inline void remove_leading_zero_words(std::vector<std::size_t>& v)
   }
 }
 
+/// \brief Subtracts 1 from the number of a number vector.
+/// \pre The number is not zero.
+inline void decrement_number_vector(std::vector<std::size_t>& v)
+{
+  for (std::size_t& w: v)
+  {
+    if (w > 0)
+    {
+      --w;
+      remove_leading_zero_words(v);
+      return;
+    }
+    w = std::numeric_limits<std::size_t>::max(); // borrow
+  }
+  assert(false); // The number was zero.
+}
+
+/// \brief Adds 1 to the number of a number vector.
+inline void increment_number_vector(std::vector<std::size_t>& v)
+{
+  for (std::size_t& w: v)
+  {
+    if (w < std::numeric_limits<std::size_t>::max())
+    {
+      ++w;
+      return;
+    }
+    w = 0; // carry
+  }
+  v.push_back(1);
+}
+
 /// \brief The digit term of sort Pos of the positive number w.
 inline data_expression pos_from_word(const std::size_t w)
 {
   assert(w > 0);
-  return sort_pos::most_significant_digit(machine_number(w));
+  return sort_pos::most_significant_digit_pos(machine_number(w - 1));
 }
 
 /// \brief The digit term of sort Nat of the number w.
@@ -311,10 +348,24 @@ inline data_expression pos_from_number_vector(std::vector<std::size_t> v)
 {
   remove_leading_zero_words(v);
   assert(!v.empty());
-  data_expression result = sort_pos::most_significant_digit(machine_number(v.back()));
-  for (std::size_t i = v.size() - 1; i > 0; --i)
+  // The digits x = d_0 + 1 + 2^64 * (d_1 + 1 + 2^64 * (...)), least significant first: d_0 is
+  // (x - 1) mod 2^64, and the rest are the digits of (x - 1) div 2^64 while that is not zero.
+  std::vector<std::size_t> digits;
+  while (true)
   {
-    result = sort_pos::concat_digit(result, machine_number(v[i - 1]));
+    decrement_number_vector(v);
+    if (v.size() <= 1)
+    {
+      digits.push_back(v.empty() ? 0 : v.front());
+      break;
+    }
+    digits.push_back(v.front());
+    v.erase(v.begin());
+  }
+  data_expression result = sort_pos::most_significant_digit_pos(machine_number(digits.back()));
+  for (std::size_t i = digits.size() - 1; i > 0; --i)
+  {
+    result = sort_pos::concat_digit_pos(result, machine_number(digits[i - 1]));
   }
   return result;
 }
@@ -323,31 +374,34 @@ inline data_expression pos_from_number_vector(std::vector<std::size_t> v)
 inline data_expression nat_from_number_vector(std::vector<std::size_t> v)
 {
   remove_leading_zero_words(v);
-  if (v.empty())
+  if (v.size() <= 1)
   {
-    return nat_from_word(0);
+    return nat_from_word(v.empty() ? 0 : v.front());
   }
-  data_expression result = sort_nat::most_significant_digit_nat(machine_number(v.back()));
-  for (std::size_t i = v.size() - 1; i > 0; --i)
-  {
-    result = sort_nat::concat_digit(result, machine_number(v[i - 1]));
-  }
-  return result;
+  const std::size_t low = v.front();
+  v.erase(v.begin());
+  return sort_nat::concat_digit_nat(pos_from_number_vector(v), machine_number(low));
 }
 
 /// \brief The number vector of a positive constant, without most significant words that are zero.
 inline std::vector<std::size_t> number_vector_from_pos(const data_expression& n)
 {
-  std::vector<std::size_t> result;
+  std::vector<std::size_t> digits; // least significant first
   const data_expression* walker = &n;
-  while (sort_pos::is_concat_digit_application(*walker))
+  while (sort_pos::is_concat_digit_pos_application(*walker))
   {
-    result.push_back(atermpp::down_cast<machine_number>(sort_pos::arg2(*walker)).value());
+    digits.push_back(atermpp::down_cast<machine_number>(sort_pos::arg2(*walker)).value());
     walker = &sort_pos::arg1(*walker);
   }
-  assert(sort_pos::is_most_significant_digit_application(*walker));
-  result.push_back(atermpp::down_cast<machine_number>(sort_pos::arg(*walker)).value());
-  remove_leading_zero_words(result);
+  assert(sort_pos::is_most_significant_digit_pos_application(*walker));
+  std::vector<std::size_t> result{atermpp::down_cast<machine_number>(sort_pos::arg(*walker)).value()};
+  increment_number_vector(result);
+  for (std::size_t i = digits.size(); i > 0; --i)
+  {
+    // result := result * 2^64 + digits[i - 1] + 1
+    result.insert(result.begin(), digits[i - 1]);
+    increment_number_vector(result);
+  }
   return result;
 }
 
@@ -355,26 +409,29 @@ inline std::vector<std::size_t> number_vector_from_pos(const data_expression& n)
 ///        empty for 0.
 inline std::vector<std::size_t> number_vector_from_nat(const data_expression& n)
 {
-  std::vector<std::size_t> result;
-  const data_expression* walker = &n;
-  while (sort_nat::is_concat_digit_application(*walker))
+  if (sort_nat::is_concat_digit_nat_application(n))
   {
-    result.push_back(atermpp::down_cast<machine_number>(sort_nat::arg2(*walker)).value());
-    walker = &sort_nat::arg1(*walker);
+    std::vector<std::size_t> result = number_vector_from_pos(sort_nat::arg1(n));
+    result.insert(result.begin(), atermpp::down_cast<machine_number>(sort_nat::arg2(n)).value());
+    return result;
   }
-  assert(sort_nat::is_most_significant_digit_nat_application(*walker));
-  result.push_back(atermpp::down_cast<machine_number>(sort_nat::arg(*walker)).value());
+  assert(sort_nat::is_most_significant_digit_nat_application(n));
+  std::vector<std::size_t> result{atermpp::down_cast<machine_number>(sort_nat::arg(n)).value()};
   remove_leading_zero_words(result);
   return result;
 }
 
 /// \brief The value of a positive constant if it is a single digit whose value fits in a machine
-///        word, and no value otherwise.
+///        word, and no value otherwise. The digit @most_significant_digit_pos(@max_word) is 2^64.
 inline std::optional<std::size_t> positive_constant_as_word(const data_expression& n)
 {
-  if (sort_pos::is_most_significant_digit_application(n) && is_machine_number(sort_pos::arg(n)))
+  if (sort_pos::is_most_significant_digit_pos_application(n) && is_machine_number(sort_pos::arg(n)))
   {
-    return atermpp::down_cast<machine_number>(sort_pos::arg(n)).value();
+    const std::size_t w = atermpp::down_cast<machine_number>(sort_pos::arg(n)).value();
+    if (w < std::numeric_limits<std::size_t>::max())
+    {
+      return w + 1;
+    }
   }
   return std::nullopt;
 }
@@ -472,9 +529,9 @@ inline data_expression pos(const std::string& n)
 inline bool is_positive_constant(const data_expression& n)
 {
 #ifdef MCRL2_ENABLE_MACHINENUMBERS
-  return (sort_pos::is_most_significant_digit_application(n) &&
+  return (sort_pos::is_most_significant_digit_pos_application(n) &&
           is_machine_number(sort_pos::arg(n)))   ||
-         (sort_pos::is_concat_digit_application(n) &&
+         (sort_pos::is_concat_digit_pos_application(n) &&
           sort_pos::is_positive_constant(sort_pos::arg1(n))
          );
 #else
@@ -617,8 +674,8 @@ inline bool is_natural_constant(const data_expression& n)
   return (sort_nat::is_most_significant_digit_nat_application(n) &&
           is_machine_number(sort_nat::arg(n))) 
          ||
-         (sort_nat::is_concat_digit_application(n) &&
-          sort_nat::is_natural_constant(sort_nat::arg1(n))
+         (sort_nat::is_concat_digit_nat_application(n) &&
+          sort_pos::is_positive_constant(sort_nat::arg1(n))
          );
 #else
   return sort_nat::is_c0_function_symbol(n) ||

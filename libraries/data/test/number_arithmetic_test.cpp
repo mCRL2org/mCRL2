@@ -726,22 +726,13 @@ const std::vector<digit_vector> digit_vectors{
 };
 // clang-format on
 
-/// \brief The digit function @name: Pos # @word -> codomain in bijective base 2^64. It is constructed by
-/// name, so that this test also compiles before the specifications declare it.
-function_symbol concat_digit_symbol(const std::string& name, const sort_expression& codomain)
-{
-  return function_symbol(core::identifier_string(name),
-    function_sort(sort_expression_list({sort_pos::pos(), sort_machine_word::machine_word()}), codomain));
-}
-
 data_expression pos_digit_term(const std::vector<std::size_t>& words)
 {
   assert(!words.empty());
-  const function_symbol concat_digit_pos = concat_digit_symbol("@concat_digit_pos", sort_pos::pos());
-  data_expression result = sort_pos::most_significant_digit(machine_number(words.front()));
+  data_expression result = sort_pos::most_significant_digit_pos(machine_number(words.front()));
   for (std::size_t i = 1; i < words.size(); ++i)
   {
-    result = application(concat_digit_pos, result, machine_number(words[i]));
+    result = sort_pos::concat_digit_pos(result, machine_number(words[i]));
   }
   return result;
 }
@@ -752,16 +743,14 @@ data_expression nat_digit_term(const digit_vector& v)
   {
     return sort_nat::most_significant_digit_nat(machine_number(v.nat_low_word));
   }
-  return application(concat_digit_symbol("@concat_digit_nat", sort_nat::nat()),
-    pos_digit_term(v.nat_high_words),
-    machine_number(v.nat_low_word));
+  return sort_nat::concat_digit_nat(pos_digit_term(v.nat_high_words), machine_number(v.nat_low_word));
 }
 
 } // namespace
 
 /// Numerals are the unique digit terms of the values in digit_vectors, and digit terms are printed
-/// and converted as the numbers they denote. Fails with the base 2^64 representation by design.
-BOOST_AUTO_TEST_CASE(numerals_are_bijective_digit_terms, *boost::unit_test::disabled())
+/// and converted as the numbers they denote.
+BOOST_AUTO_TEST_CASE(numerals_are_bijective_digit_terms)
 {
   for (const digit_vector& v: digit_vectors)
   {
@@ -803,9 +792,8 @@ BOOST_AUTO_TEST_CASE(numerals_are_bijective_digit_terms, *boost::unit_test::disa
 }
 
 /// Every number has exactly one digit term, so the normal form of every arithmetic case
-/// is structurally equal to the numeral of its value. Fails with the base 2^64 representation by
-/// design (it allows leading zeros in Nat and the zero digit in Pos).
-BOOST_AUTO_TEST_CASE(normal_forms_are_numerals, *boost::unit_test::disabled())
+/// is structurally equal to the numeral of its value.
+BOOST_AUTO_TEST_CASE(normal_forms_are_numerals)
 {
   const std::vector<arithmetic_case>& cases = all_cases();
   for (const rewrite_strategy strategy: data::detail::get_test_rewrite_strategies(false))

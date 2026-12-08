@@ -56,7 +56,7 @@ eqn ==([], |>(d,s)) = false;
     ++([],s) = s;
     ++(|>(d,s), t) = |>(d, ++(s,t));
     ++(s,[]) = s;
-    .(|>(d,s),n) = if(==(n,@most_significant_digitNat(@zero_word)),d,.(s, @natpred(n)));
+    .(|>(d,s),n) = if(==(n,@most_significant_digit_nat(@zero_word)),d,.(s, @natpred(n)));
     head(|>(d,s)) = d;
     tail(|>(d,s)) = s;
     rhead(|>(d,[])) = d;
