@@ -44,11 +44,13 @@ protected:
 
   data_manipulators m_dm;
 
+  // Declared before the blocks, which keep pointers to these caches, such that the caches outlive them.
+  split_cache<block> m_block_cache;
+  split_cache<subblock> m_subblock_cache;
+
   std::list< block_t >      m_proof_blocks;
   std::list< block_t >      m_other_blocks;
 
-  split_cache<block>* m_block_cache;
-  split_cache<subblock>* m_subblock_cache;
   std::map< pbes_system::detail::ppg_equation, std::size_t > m_rank_map;
 
   pbes_system::structure_graph& m_structure_graph;
@@ -81,7 +83,7 @@ protected:
       // This edge is not part of the winning strategy in the parity game
       return false;
     }
-    if(m_block_cache->check_refinement(phi_k, phi_l))
+    if(m_block_cache.check_refinement(phi_k, phi_l))
     {
       // This split has already been tried before
       return false;
@@ -111,9 +113,9 @@ protected:
       m_proof_blocks.remove(phi_k);
       std::vector<std::list<block>> block_vec({m_proof_blocks, m_other_blocks});
       elements_iterator< block, std::vector<std::list<block>>> block_it(block_vec);
-      m_block_cache->replace_after_split(block_it, block_it.end(), phi_k_copy, split_result.first, split_result.second);
-      m_block_cache->insert_transition(split_result.first, phi_l_copy, true);
-      m_block_cache->insert_transition(split_result.second, phi_l_copy, false);
+      m_block_cache.replace_after_split(block_it, block_it.end(), phi_k_copy, split_result.first, split_result.second);
+      m_block_cache.insert_transition(split_result.first, phi_l_copy, true);
+      m_block_cache.insert_transition(split_result.second, phi_l_copy, false);
 
       m_proof_blocks.push_front(split_result.first);
       block_t& new_pos_block = m_proof_blocks.front();
@@ -367,7 +369,7 @@ protected:
       // Create on block for every equation
       for(const equation_type_t& eq: m_spec.equations())
       {
-        m_proof_blocks.emplace_back(std::list<subblock>({subblock(eq, m_dm, m_subblock_cache)}), m_block_cache);
+        m_proof_blocks.emplace_back(std::list<subblock>({subblock(eq, m_dm, &m_subblock_cache)}), &m_block_cache);
       }
     }
     else
@@ -380,19 +382,19 @@ protected:
       for(std::vector<equation_type_t>::const_iterator it = m_spec.equations().begin(); it != m_spec.equations().end();)
       {
         previous_symbol = it->symbol();
-        (it->is_conjunctive() ? conjunctive_subblocks : disjunctive_subblocks).emplace_back(*it, m_dm, m_subblock_cache);
+        (it->is_conjunctive() ? conjunctive_subblocks : disjunctive_subblocks).emplace_back(*it, m_dm, &m_subblock_cache);
 
         ++it;
         if(it == m_spec.equations().end() || it->symbol() != previous_symbol)
         {
           if(!conjunctive_subblocks.empty())
           {
-            m_proof_blocks.emplace_back(conjunctive_subblocks, m_block_cache);
+            m_proof_blocks.emplace_back(conjunctive_subblocks, &m_block_cache);
             conjunctive_subblocks = std::list<subblock>();
           }
           if(!disjunctive_subblocks.empty())
           {
-            m_proof_blocks.emplace_back(disjunctive_subblocks, m_block_cache);
+            m_proof_blocks.emplace_back(disjunctive_subblocks, &m_block_cache);
             disjunctive_subblocks = std::list<subblock>();
           }
         }
@@ -401,6 +403,12 @@ protected:
   }
 
 public:
+
+  // The blocks store pointers to m_block_cache and m_subblock_cache, so this object must not be copied or moved.
+  dependency_graph_partition(const dependency_graph_partition&) = delete;
+  dependency_graph_partition(dependency_graph_partition&&) = delete;
+  dependency_graph_partition& operator=(const dependency_graph_partition&) = delete;
+  dependency_graph_partition& operator=(dependency_graph_partition&&) = delete;
 
   dependency_graph_partition(const pbes_system::detail::ppg_pbes& spec,
     const rewriter& r, const rewriter& pr, const simplifier_mode& simpl_mode,
@@ -419,8 +427,6 @@ public:
       m_dm.contains_reals |= std::find_if(eq.variable().parameters().begin(), eq.variable().parameters().end(),
         [](const variable& var) { return var.sort() == sort_real::real_();}) != eq.variable().parameters().end();
     }
-    m_block_cache = new split_cache<block>();
-    m_subblock_cache = new split_cache<subblock>();
     make_initial_partition(fine_initial);
     make_rank_map();
     make_initial_structure_graph();

@@ -12,6 +12,8 @@
 #ifndef MCRL2_PBESSYMBOLICBISIM_SIMPLIFIER_H
 #define MCRL2_PBESSYMBOLICBISIM_SIMPLIFIER_H
 
+#include <memory>
+
 #include "mcrl2/data/rewriter.h"
 
 #include "simplifier_mode.h"
@@ -97,7 +99,7 @@ public:
   }
 };
 
-simplifier* get_simplifier_instance(const simplifier_mode& mode, const rewriter& rewr, const rewriter& proving_rewr, const variable_list& process_parameters, const data_specification& dataspec,
+std::unique_ptr<simplifier> get_simplifier_instance(const simplifier_mode& mode, const rewriter& rewr, const rewriter& proving_rewr, const variable_list& process_parameters, const data_specification& dataspec,
   const std::map< variable, std::pair<data_expression, data_expression> >& lu_map = std::map< variable, std::pair<data_expression, data_expression> >());
 
 } // namespace mcrl2
