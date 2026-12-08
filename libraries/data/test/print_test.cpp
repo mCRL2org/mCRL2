@@ -1,4 +1,4 @@
-// Author(s): Jeroen van der Wulp
+// Author(s): Jeroen Keiren, Jeroen van der Wulp
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -406,6 +406,92 @@ BOOST_AUTO_TEST_CASE(test_precedence)
   std::string py = data::pp(y);
   BOOST_CHECK(py == "-(a + b)");
 }
+
+#ifdef MCRL2_ENABLE_MACHINENUMBERS
+// Internal terms of the machine-number representation, built directly, are printed in user syntax with their value.
+BOOST_AUTO_TEST_CASE(test_machine_number_print)
+{
+  const variable p("p", sort_pos::pos());
+  const variable q("q", sort_pos::pos());
+  const variable n("n", sort_nat::nat());
+  const variable m("m", sort_nat::nat());
+  const variable w("w", sort_machine_word::machine_word());
+  const machine_number zero(0);
+  const machine_number four(4);
+  const machine_number max(std::numeric_limits<std::size_t>::max());
+  const std::string base = "18446744073709551616"; // 2^64
+
+  // Digit terms. The word w stands for the digit w + 1 in Pos and for w in Nat.
+  PRINT_CHECK(sort_pos::most_significant_digit_pos(zero), "1");
+  PRINT_CHECK(sort_pos::most_significant_digit_pos(max), base);
+  PRINT_CHECK(sort_pos::most_significant_digit_pos(w), "(w + 1)");
+  PRINT_CHECK(sort_pos::concat_digit_pos(sort_pos::pos(1), zero), "18446744073709551617");
+  PRINT_CHECK(sort_pos::concat_digit_pos(sort_pos::pos(1), max), "36893488147419103232");
+  PRINT_CHECK(sort_pos::concat_digit_pos(p, zero), base + "* (p) + 1");
+  PRINT_CHECK(sort_pos::concat_digit_pos(p, max), base + "* (p) + " + base);
+  PRINT_CHECK(sort_pos::concat_digit_pos(p, w), base + "* (p) + w + 1");
+  PRINT_CHECK(sort_nat::most_significant_digit_nat(zero), "0");
+  PRINT_CHECK(sort_nat::most_significant_digit_nat(max), "18446744073709551615");
+  PRINT_CHECK(sort_nat::concat_digit_nat(sort_pos::pos(1), zero), base);
+  PRINT_CHECK(sort_nat::concat_digit_nat(sort_pos::pos(1), max), "36893488147419103231");
+  PRINT_CHECK(sort_nat::concat_digit_nat(p, zero), "(" + base + "*p) + 0");
+  PRINT_CHECK(sort_nat::concat_digit_nat(p, max), "(" + base + "*p) + 18446744073709551615");
+
+  // A digit term that is not a constant is a sum, so it is put between parentheses in a product.
+  PRINT_CHECK(sort_pos::times(sort_pos::concat_digit_pos(p, zero), q), "(" + base + "* (p) + 1) * q");
+
+  // Successor and comparison with zero.
+  PRINT_CHECK(sort_pos::succpos(p), "p + 1");
+  PRINT_CHECK(sort_nat::succ_nat(n), "n + 1");
+  PRINT_CHECK(sort_nat::equals_zero(n), "n == 0");
+
+  // Multiplication.
+  PRINT_CHECK(sort_pos::times_digit(p, four), "p * 5");
+  PRINT_CHECK(sort_pos::times_digit(p, w), "p * (w + 1)");
+  PRINT_CHECK(sort_pos::times_base(p), "p * " + base);
+  PRINT_CHECK(sort_pos::plus_shift(p, q), "p * " + base + " + q");
+  PRINT_CHECK(sort_pos::times_overflow(p, four, zero), "p * 4");
+  PRINT_CHECK(sort_pos::times_overflow(p, four, machine_number(3)), "p * 4 + 3");
+  PRINT_CHECK(if_(sort_pos::equals_one(p),
+                sort_pos::most_significant_digit_pos(max),
+                sort_pos::concat_digit_pos(sort_pos::pos_predecessor(p), max)),
+    "p * " + base);
+
+  // div and mod, with a divisor of the shape Pos2Nat(p), a nonzero constant, or a term that may be 0.
+  PRINT_CHECK(sort_nat::div_nat(n, sort_nat::pos2nat(p)), "n div p");
+  PRINT_CHECK(sort_nat::div_nat(n, sort_nat::nat(2)), "n div 2");
+  PRINT_CHECK(sort_nat::div_nat(n, m), "if(m == 0, 0, n div Nat2Pos(m))");
+  PRINT_CHECK(sort_nat::mod_nat(n, sort_nat::pos2nat(p)), "n mod p");
+  PRINT_CHECK(sort_nat::mod_nat(n, sort_nat::nat(2)), "n mod 2");
+  PRINT_CHECK(sort_nat::mod_nat(n, m), "if(m == 0, n, n mod Nat2Pos(m))");
+  // div binds weaker than *, so the quotient is put between parentheses.
+  PRINT_CHECK(sort_nat::times(sort_nat::div_nat(n, sort_nat::nat(2)), m), "(n div 2) * m");
+
+  // Truncated subtraction.
+  PRINT_CHECK(sort_nat::monus_pos(p, q), "max(0, p - q)");
+  PRINT_CHECK(sort_nat::monus_pos(sort_nat::succ(n), sort_nat::succ(m)), "max(0, n - m)");
+  PRINT_CHECK(sort_nat::monus_pos(sort_nat::succ(n), sort_pos::pos(3)), "max(0, n - 2)");
+  PRINT_CHECK(sort_nat::monus_pos(sort_pos::pos(3), sort_nat::succ(n)), "max(0, 2 - n)");
+
+  // Addition of a Nat and a Pos, from +(n,p) = succ(+(n,pred(p))).
+  PRINT_CHECK(sort_nat::succ(sort_nat::plus(n, sort_nat::pred(p))), "n + p");
+  PRINT_CHECK(sort_nat::succ(sort_nat::plus(n, sort_nat::nat(0))), "n + 1");
+  PRINT_CHECK(sort_nat::succ(sort_nat::plus(n, sort_nat::nat(4))), "n + 5");
+  PRINT_CHECK(sort_nat::succ(sort_nat::plus(n, sort_nat::most_significant_digit_nat(max))), "n + " + base);
+  PRINT_CHECK(sort_nat::succ(sort_nat::plus(n, m)), "succ(n + m)");
+
+  // Maximum of a Pos and a Nat, from max(p,n) = if(<(pred(p),n),Nat2Pos(n),p).
+  PRINT_CHECK(if_(less(sort_nat::pred(p), n), sort_nat::nat2pos(n), p), "max(p, n)");
+  PRINT_CHECK(if_(less(sort_nat::nat(2), n), sort_nat::nat2pos(n), sort_pos::pos(3)), "max(3, n)");
+  PRINT_CHECK(if_(less(sort_nat::nat(2), n), sort_nat::nat2pos(n), sort_pos::pos(4)), "if(2 < n, Nat2Pos(n), 4)");
+
+  // The operands keep the order of the internal term.
+  PRINT_CHECK(sort_nat::monus_pos(q, p), "max(0, q - p)");
+  PRINT_CHECK(sort_pos::plus_shift(q, p), "q * " + base + " + p");
+  PRINT_CHECK(sort_nat::div_nat(m, sort_nat::pos2nat(q)), "m div q");
+  PRINT_CHECK(sort_nat::succ(sort_nat::plus(m, sort_nat::pred(q))), "m + q");
+}
+#endif
 
 // The test case below tests whether an excessive amount of
 // memory is required when printing terms. 
