@@ -4712,6 +4712,7 @@ namespace mcrl2::data::sort_nat
         result.emplace_back(variable_list({vp, vw1}), pos2nat(sort_pos::concat_digit_pos(vp, vw1)), if_(sort_machine_word::equals_max_word(vw1), concat_digit_nat(sort_pos::succpos(vp), sort_machine_word::zero_word()), concat_digit_nat(vp, sort_machine_word::succ_word(vw1))));
         result.emplace_back(variable_list({vp}), pos2nat(sort_pos::succpos(vp)), succ_nat(pos2nat(vp)));
         result.emplace_back(variable_list({vn}), pos2nat(succ(vn)), succ_nat(vn));
+        result.emplace_back(variable_list({vn}), nat2pos(succ_nat(vn)), succ(vn));
         result.emplace_back(variable_list({vw1}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), nat2pos(most_significant_digit_nat(vw1)), sort_pos::most_significant_digit_pos(sort_machine_word::pred_word(vw1)));
         result.emplace_back(variable_list({vp, vw1}), nat2pos(concat_digit_nat(vp, vw1)), if_(sort_machine_word::equals_zero_word(vw1), sort_pos::times_base(vp), sort_pos::concat_digit_pos(vp, sort_machine_word::pred_word(vw1))));
         result.emplace_back(variable_list({vn, vp}), maximum(vp, vn), if_(less(pred(vp), vn), nat2pos(vn), vp));

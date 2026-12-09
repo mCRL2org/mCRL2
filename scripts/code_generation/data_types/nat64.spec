@@ -171,6 +171,8 @@ eqn  @c0 = @most_significant_digit_nat(@zero_word);
            if(@equals_max_word(w1),@concat_digit_nat(@succ_pos(p),@zero_word),@concat_digit_nat(p,@succ_word(w1)));
      Pos2Nat(@succ_pos(p)) = @succ_nat(Pos2Nat(p));
      Pos2Nat(succ(n)) = @succ_nat(n);
+% max(p,n) and max(n,p) put Nat2Pos on a variable n, which the enumerator splits into @succ_nat(n').
+     Nat2Pos(@succ_nat(n)) = succ(n);
      !(@equals_zero_word(w1)) -> Nat2Pos(@most_significant_digit_nat(w1)) =
            @most_significant_digit_pos(@pred_word(w1));
      Nat2Pos(@concat_digit_nat(p,w1)) = if(@equals_zero_word(w1),@times_base(p),@concat_digit_pos(p,@pred_word(w1)));
