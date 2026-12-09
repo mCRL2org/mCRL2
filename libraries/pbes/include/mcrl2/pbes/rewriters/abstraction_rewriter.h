@@ -110,6 +110,7 @@ struct abstraction_rewriter : public pbes_expression_builder<abstraction_rewrite
       // Check if the function is monotonic or anti-monotonic
       bool is_monotonic = false;
       bool is_anti_monotonic = false;
+      bool is_implication = false;
 
       // Check for known monotonic functions using predicate functions
       if (data::sort_bool::is_and_application(app) || data::sort_bool::is_or_application(app))
@@ -117,13 +118,17 @@ struct abstraction_rewriter : public pbes_expression_builder<abstraction_rewrite
         is_monotonic = true;
         mCRL2log(log::log_level_t::trace) << "     Function is monotonic (and/or)" << std::endl;
       }
-      // Check for known anti-monotonic functions (implication in antecedent)
+      // Check for known anti-monotonic functions
       else if (data::sort_bool::is_not_application(app))
       {
-        // Implication is monotonic in consequent, anti-monotonic in antecedent
-        // For now, treat conservatively
         is_anti_monotonic = true;
         mCRL2log(log::log_level_t::trace) << "     Function is anti-monotonic (not)" << std::endl;
+      }
+      // Implication is anti-monotonic in its antecedent and monotonic in its consequent
+      else if (data::sort_bool::is_implies_application(app))
+      {
+        is_implication = true;
+        mCRL2log(log::log_level_t::trace) << "     Function is an implication (anti-monotonic antecedent, monotonic consequent)" << std::endl;
       }
       // For unknown functions that depend on abstracted variables, use conservative approach
       else
@@ -138,9 +143,15 @@ struct abstraction_rewriter : public pbes_expression_builder<abstraction_rewrite
 
       // Apply appropriate abstraction to arguments
       data::data_expression_list abstracted_args;
+      std::size_t arg_index = 0;
       for (const data::data_expression& arg: app)
       {
         pbes_expression abstracted_arg_expr;
+
+        // An implication is anti-monotonic in its antecedent (first argument)
+        // and monotonic in its consequent (second argument); all other known
+        // functions are uniformly monotonic or anti-monotonic.
+        const bool flip_mode = is_anti_monotonic || (is_implication && arg_index == 0);
 
         if (is_monotonic)
         {
@@ -148,18 +159,25 @@ struct abstraction_rewriter : public pbes_expression_builder<abstraction_rewrite
           mCRL2log(log::log_level_t::trace) << "     Abstracting argument with monotonic mode" << std::endl;
           apply(abstracted_arg_expr, arg);
         }
-        else if (is_anti_monotonic)
+        else if (flip_mode)
         {
-          // Flip abstraction mode for arguments
+          // Flip abstraction mode for anti-monotonic arguments
           mCRL2log(log::log_level_t::trace) << "     Flipping abstraction mode for anti-monotonic argument" << std::endl;
           m_is_overapproximation = !m_is_overapproximation;
           apply(abstracted_arg_expr, arg);
           m_is_overapproximation = !m_is_overapproximation;
         }
+        else
+        {
+          // Implication consequent: keep the current abstraction mode
+          mCRL2log(log::log_level_t::trace) << "     Abstracting implication consequent with current mode" << std::endl;
+          apply(abstracted_arg_expr, arg);
+        }
 
         // Extract the data expression from the pbes_expression
         const data::data_expression& data_expr = atermpp::down_cast<data::data_expression>(abstracted_arg_expr);
         abstracted_args.push_front(data_expr);
+        ++arg_index;
       }
 
       abstracted_args = reverse(abstracted_args);

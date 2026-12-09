@@ -198,10 +198,6 @@ public:
   {
     pbes p_copy(p);
     utilities::execution_timer timer;
-    // The solving algorithms print enormous amounts of trace and debug output.
-    // Cap the reporting level of this thread at verbose during the solve; the
-    // scoped level does not affect other threads and is restored (also when an
-    // exception is thrown) when the solver is done.
     std::optional<mcrl2::log::scoped_reporting_level> reporting_level_scope;
     if (mcrl2::log::logger::get_reporting_level() > mcrl2::log::log_level_t::verbose)
     {
@@ -303,6 +299,7 @@ public:
     {
       timer.report();
     }
+    reporting_level_scope.reset();
     return {result, m_solved_graph};
   }
 
@@ -539,7 +536,6 @@ public:
       constelm_algo.run(result);
     }
     reporting_level_scope.reset();
-
     mCRL2log(log::log_level_t::trace) << pp(result) << std::endl;
 
     return dataspec_prune_rewriter(true)(result);

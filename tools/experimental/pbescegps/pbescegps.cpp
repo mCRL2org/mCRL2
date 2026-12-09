@@ -71,7 +71,13 @@ bool pbescegps_lazy(const std::string& input_filename,
     .input_format = &input_format,
     .options = &options,
     .result = false};
+  std::optional<mcrl2::log::scoped_reporting_level> reporting_level_scope;
+  if (mcrl2::log::logger::get_reporting_level() > mcrl2::log::log_level_t::verbose)
+  {
+    reporting_level_scope.emplace(mcrl2::log::log_level_t::verbose);
+  }
   pbescegps_lazy_task(&args);
+  reporting_level_scope.reset();
   return args.result;
 }
 
