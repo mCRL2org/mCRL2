@@ -100,7 +100,7 @@ protected:
   variable_list                  process_parameters;
   std::list<data_expression>      partition;
   bool                           m_contains_reals;
-  simplifier*                    simpl;
+  std::unique_ptr<simplifier>    simpl;
   smt::smt_solver                m_smt_solver;
 
   using refinement_cache_t = std::unordered_set<std::tuple<data_expression, data_expression, lps::action_summand>>;
