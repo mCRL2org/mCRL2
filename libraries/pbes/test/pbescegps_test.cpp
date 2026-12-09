@@ -315,6 +315,167 @@ BOOST_AUTO_TEST_CASE(test_select_variable_strategy_alignment)
   BOOST_CHECK((abstracted_names(state, "X") == std::set<std::string>{"p"}));
 }
 
+// Regression: step_decorations must walk through an intermediate conjunction
+// (Y(true) && Z) to reach Z and un-abstract c there, instead of casting the
+// intermediate formula to a propositional variable instantiation.
+BOOST_AUTO_TEST_CASE(test_step_decorations_intermediate_vertex)
+{
+  std::string text = "pbes nu X(b: Bool, c: Bool) = (Y(b) && Z(c)) || (Y(c) && Z(b));"
+                     "mu Y(b: Bool) = val(b);"
+                     "nu Z(c: Bool) = val(c);"
+                     "init X(true, false);";
+  pbes p = txt2pbes(text);
+  pbescegps_options opts = default_options();
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  // Every equation is concrete, except for parameter c of Z.
+  abstract_param_state state;
+  for (const pbes_equation& equation: p.equations())
+  {
+    state.I[equation.variable().name()] = std::set<std::size_t>();
+    state.W[equation.variable().name()] = std::set<data::variable>();
+  }
+  const pbes_equation& eq = detail::find_equation_by_name(p, core::identifier_string("Z"))->get();
+  state.add_abstracted_variable(p,
+    core::identifier_string("Z"),
+    atermpp::down_cast<data::variable>(eq.variable().parameters().front()));
+
+  structure_graph under_graph;
+  structure_graph over_graph;
+  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph));
+  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph));
+
+  pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, opts);
+  pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, opts);
+  data::rewriter datar(p.data(), opts.rewrite_strategy);
+  ruling_relation_type ruling;
+  pbescegps_refine_strategies refine;
+  detail::structure_graph_refinement_graph under_view(under_graph);
+  detail::structure_graph_refinement_graph over_view(over_graph);
+
+  // The strategy of X goes through the intermediate conjunction Y(true) && Z.
+  const structure_graph::vertex& initial_vertex = under_graph.find_vertex(under_graph.initial_vertex());
+  BOOST_REQUIRE(initial_vertex.strategy != undefined_vertex());
+  BOOST_CHECK(!is_propositional_variable_instantiation(under_graph.find_vertex(initial_vertex.strategy).formula()));
+
+  BOOST_CHECK(
+    refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_view, over_view, datar, ruling));
+  // Reaching Z (and un-abstracting c) proves the walk did not stop at Y(true) && Z.
+  BOOST_CHECK((abstracted_names(state, "Z") == std::set<std::string>{}));
+}
+
+// Regression: the edge phase must traverse an intermediate vertex and continue
+// to the next transition. The under strategy path is X -> Y(true) && Z -> Z -> Y;
+// the decorations match, so step_decorations does not refine, and step_edges
+// must walk through the intermediate to compare the Z -> Y edge.
+BOOST_AUTO_TEST_CASE(test_step_edges_intermediate_vertex)
+{
+  const std::string text = "pbes nu X(b: Bool, c: Bool) = (Y(b) && Z(c)) || (Y(c) && Z(b));"
+                           "mu Y(b: Bool) = val(b);"
+                           "nu Z(c: Bool) = val(c);"
+                           "init X(true, false);";
+  pbes p = txt2pbes(text);
+  pbescegps_options opts = default_options();
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  abstract_param_state state;
+  for (const pbes_equation& equation: p.equations())
+  {
+    state.I[equation.variable().name()] = std::set<std::size_t>();
+    state.W[equation.variable().name()] = std::set<data::variable>();
+  }
+  const pbes_equation& eq = detail::find_equation_by_name(p, core::identifier_string("Z"))->get();
+  state.add_abstracted_variable(p,
+    core::identifier_string("Z"),
+    atermpp::down_cast<data::variable>(eq.variable().parameters().front()));
+
+  const data::data_expression_list x_args = data::make_data_expression_list(
+    std::vector<data::data_expression>{data::sort_bool::true_(), data::sort_bool::false_()});
+  const data::data_expression_list y_args
+    = data::make_data_expression_list(std::vector<data::data_expression>{data::sort_bool::true_()});
+  const data::data_expression_list z_args;
+  const propositional_variable_instantiation x("X", x_args);
+  const propositional_variable_instantiation y("Y", y_args);
+  const propositional_variable_instantiation z("Z", z_args);
+
+  // Under: X -> (Y && Z) -> Z -> Y, with matching decorations in the over graph.
+  structure_graph under_graph;
+  detail::manual_structure_graph_builder under_builder(under_graph);
+  under_builder.m_vertices.emplace_back(x,
+    structure_graph::decoration_type::d_none,
+    0,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{1},
+    1);
+  under_builder.m_vertices.emplace_back(and_(x, z),
+    structure_graph::decoration_type::d_conjunction,
+    0,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{2},
+    2);
+  under_builder.m_vertices.emplace_back(z,
+    structure_graph::decoration_type::d_none,
+    0,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{3},
+    3);
+  under_builder.m_vertices.emplace_back(y,
+    structure_graph::decoration_type::d_true,
+    1,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{},
+    undefined_vertex());
+  under_builder.set_initial_state(0);
+  under_builder.finalize();
+
+  // Over: X, Z and Y with the same decorations, but no Z -> Y edge.
+  structure_graph over_graph;
+  detail::manual_structure_graph_builder over_builder(over_graph);
+  over_builder.m_vertices.emplace_back(x, structure_graph::decoration_type::d_none, 0);
+  over_builder.m_vertices.emplace_back(z, structure_graph::decoration_type::d_none, 0);
+  over_builder.m_vertices.emplace_back(y, structure_graph::decoration_type::d_true, 1);
+  over_builder.set_initial_state(0);
+  over_builder.finalize();
+
+  pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, opts);
+  pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, opts);
+  data::rewriter datar(p.data(), opts.rewrite_strategy);
+  ruling_relation_type ruling;
+  pbescegps_refine_strategies refine;
+  detail::structure_graph_refinement_graph under_view(under_graph);
+  detail::structure_graph_refinement_graph over_view(over_graph);
+  BOOST_CHECK(
+    refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_view, over_view, datar, ruling));
+  // Refining Z is only reachable by the edge phase after it followed the
+  // intermediate vertex, since the decorations all match.
+  BOOST_CHECK((abstracted_names(state, "Z") == std::set<std::string>{}));
+}
+
+// Regression (found by random testing): step_decorations and step_edges reached
+// intermediate formulae such as X2 && X3 and cast them to propositional variable
+// instantiations.
+BOOST_AUTO_TEST_CASE(test_refinement_intermediate_vertices_random)
+{
+  std::string text
+    = "pbes\n"
+      "nu X0(c:Bool, b:Bool) = ((((val(true)) => ((X0(c, false)) => (val(c)))) => (X2(true, 1))) || ((val(b)) && "
+      "(val(b)))) && (X1(b, 1));\n"
+      "nu X1(c:Bool, m:Nat) = (((!X2(m < 3, 0)) => (val(m > 1))) && ((!X3(m < 3, m > 0)) => (val(m > 1)))) || "
+      "(!(((val(c)) => (!X1(m > 1, 1))) || (val(false))));\n"
+      "mu X2(b:Bool, n:Nat) = (((!(X2(n > 0, n + 1))) && (forall w:Nat.((val(w < 3)) && (val(n > 0))))) => "
+      "((((!(val(false))) && (X3(false, n < 2))) && (val(n < 2))) || (val(false)))) || (X1(true, 0));\n"
+      "mu X3(c:Bool, b:Bool) = (((val(false)) => ((exists t:Nat.((val(t < 3)) || (!X2(false, t + 1)))) && (!X3(b, "
+      "false)))) => (val(c))) && ((exists w:Nat.((val(w < 3)) || (val(false)))) || (forall t:Nat.((val(t < 3)) && "
+      "((val(c)) => (X0(t > 1, t < 3))))));\n"
+      "init X0(true, true);\n";
+  pbes p = txt2pbes(text);
+  algorithms::normalize(p);
+  pbescegps_iterator iterator;
+  BOOST_CHECK(iterator.run_cegps_algorithm(p, default_options()));
+}
+
 // A refinement graph given by hand. find_matching_vertex always returns the
 // configured index, so the matching vertex may belong to an equation that does
 // not exist in the approximation PBES (as happens with symbolic structure graphs

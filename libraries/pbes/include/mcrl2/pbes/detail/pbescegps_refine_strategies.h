@@ -99,6 +99,10 @@ private:
 
   void record_first_mismatch_equation(const pbes_expression& formula)
   {
+    if (!is_propositional_variable_instantiation(formula))
+    {
+      return;
+    }
     const auto& pvi = atermpp::down_cast<propositional_variable_instantiation>(formula);
     record_first_mismatch_equation(pvi.name());
   }
@@ -218,6 +222,11 @@ private:
   index_type
   find_vertex_index_by_formula(const detail::refinement_graph& g, const pbes_expression& formula, bool find_in_over)
   {
+    // Only transitions are indexed, so intermediate formulae have no match.
+    if (!is_propositional_variable_instantiation(formula))
+    {
+      return undefined_vertex();
+    }
     const auto& pvi = atermpp::down_cast<propositional_variable_instantiation>(formula);
     const bool unified_graph_parameters = m_options->solve_symbolic || m_options->solve_symbolic_lazy;
     const auto& parameter_indices
@@ -513,7 +522,8 @@ private:
         mCRL2log(log::log_level_t::debug) << " trying other dec " << other.find_vertex(matching_idx);
       }
       mCRL2log(log::log_level_t::debug) << std::endl;
-      if (has_terminal_decoration
+      // Refinement needs an equation, so it only happens at a transition.
+      if (has_terminal_decoration && is_propositional_variable_instantiation(current_vertex.formula())
           && (matching_idx == undefined_vertex()
               || current_vertex.decoration != other.find_vertex(matching_idx).decoration)
           && (current_vertex.rank % 2 == 0 || current_vertex.decoration == decoration_type::d_true))
@@ -618,14 +628,18 @@ private:
             mCRL2log(log::log_level_t::trace) << "Other strategy vertex found " << other_strategy_vertex << std::endl;
             const propositional_variable_instantiation& current_pvi
               = atermpp::down_cast<propositional_variable_instantiation>(current_vertex.formula());
-            const propositional_variable_instantiation& other_strategy_pvi
-              = atermpp::down_cast<propositional_variable_instantiation>(other_strategy_vertex.formula());
-            const bool cross_equation = current_pvi.name() != other_strategy_pvi.name();
+            // A strategy edge to an intermediate formula has no counterpart to compare.
+            const bool other_is_transition = is_propositional_variable_instantiation(other_strategy_vertex.formula());
+            const bool cross_equation
+              = other_is_transition
+                && current_pvi.name()
+                     != atermpp::down_cast<propositional_variable_instantiation>(other_strategy_vertex.formula())
+                          .name();
             mCRL2log(log::log_level_t::trace) << "Cross equation " << cross_equation << std::endl;
             mCRL2log(log::log_level_t::trace) << " Finding the strat location in primary " << std::endl;
             const index_type& other_strategy_in_primary_idx
               = find_vertex_index_by_formula(primary, other_strategy_vertex.formula(), !primary_is_under);
-            if (cross_equation_only ? cross_equation : !cross_equation)
+            if (other_is_transition && (cross_equation_only ? cross_equation : !cross_equation))
             {
               mCRL2log(log::log_level_t::trace) << " Index for other strat " << other_strategy_in_primary_idx << std::endl;
               if (other_strategy_in_primary_idx == undefined_vertex()
@@ -653,13 +667,15 @@ private:
         else
         {
           const vertex& strategy_vertex = primary.find_vertex(strategy_idx);
-          const propositional_variable_instantiation& current_pvi
-            = atermpp::down_cast<propositional_variable_instantiation>(current_vertex.formula());
-          const propositional_variable_instantiation& strategy_pvi
-            = atermpp::down_cast<propositional_variable_instantiation>(strategy_vertex.formula());
-          const bool cross_equation = current_pvi.name() != strategy_pvi.name();
+          // Edges from or to an intermediate formula are followed, not compared.
+          const bool is_transition = is_propositional_variable_instantiation(current_vertex.formula())
+                                     && is_propositional_variable_instantiation(strategy_vertex.formula());
+          const bool cross_equation
+            = is_transition
+              && atermpp::down_cast<propositional_variable_instantiation>(current_vertex.formula()).name()
+                   != atermpp::down_cast<propositional_variable_instantiation>(strategy_vertex.formula()).name();
 
-          if (!cross_equation_only || cross_equation)
+          if (is_transition && (!cross_equation_only || cross_equation))
           {
             index_type matching_idx = find_vertex_index_by_formula(other, current_vertex.formula(), primary_is_under);
             mCRL2log(log::log_level_t::debug) << "Phase " << phase << " vertex " << current_vertex;
@@ -692,8 +708,11 @@ private:
             todo.insert(strategy_idx);
           }
         }
-        previous_common_equation
-          = atermpp::down_cast<propositional_variable_instantiation>(current_vertex.formula()).name();
+        if (is_propositional_variable_instantiation(current_vertex.formula()))
+        {
+          previous_common_equation
+            = atermpp::down_cast<propositional_variable_instantiation>(current_vertex.formula()).name();
+        }
       }
       return false;
     };
