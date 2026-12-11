@@ -222,6 +222,43 @@ std::string t19 =
 
 std::string x19 = "binding_variables = X, Y(b,b1: Bool)";
 
+std::string t20 =
+  "% adjacent quantifiers of the same type can be swapped: a and b are constant \n"
+  "                                                                             \n"
+  "pbes                                                                         \n"
+  "  nu X = Z1 && Z2;                                                            \n"
+  "  nu Z1 = forall a:Nat. forall b:Nat. Y(a,b);                                 \n"
+  "  nu Z2 = forall b:Nat. forall a:Nat. Y(a,b);                                 \n"
+  "  mu Y(a,b:Nat) = val(a == b);                                                \n"
+  "                                                                             \n"
+  "init X;                                                                      \n"
+  ;
+std::string x20 = "binding_variables = X, Y, Z1, Z2";
+
+std::string t21 =
+  "% quantifiers of different types cannot be swapped: a, b and c are NOT constant \n"
+  "                                                                                \n"
+  "pbes                                                                            \n"
+  "  nu X = Z1 && Z2;                                                               \n"
+  "  nu Z1 = forall a:Nat. exists c:Nat. forall b:Nat. Y(a,b,c);                    \n"
+  "  nu Z2 = forall b:Nat. exists c:Nat. forall a:Nat. Y(a,b,c);                    \n"
+  "  mu Y(a,b,c:Nat) = val(a == b && b == c);                                       \n"
+  "                                                                                \n"
+  "init X;                                                                         \n"
+  ;
+std::string x21 = "binding_variables = X, Y(a,b,c: Nat), Z1, Z2";
+
+std::string t22 =
+  "% the correct suffix (up to swapping of adjacent equivalently-typed quantifiers) of quantifiers is computed \n"
+  "                                                                                                    \n"
+  "pbes                                                                                                \n"
+  "  nu X(n:Nat) = X(n+1) && exists a:Nat. forall b:Nat. forall c:Nat. exists d:Nat. Y(a, b, c+n, d);  \n"
+  "  mu Y(a,b,c,d: Nat) = val(a + b + c + d == 10);                                                    \n"
+  "                                                                                                    \n"
+  "init X(0);                                                                                          \n"
+  ;
+std::string x22 = "binding_variables = X(n: Nat), Y(a,c: Nat)";
+
 void test_pbes(const std::string& pbes_spec, const std::string& expected_result, bool compute_conditions, bool remove_equations = true)
 {
   using my_pbes_rewriter = simplify_data_rewriter<data::rewriter>;
@@ -285,6 +322,9 @@ BOOST_AUTO_TEST_CASE(test_constelm)
   test_pbes(t16, x16, true); 
   test_pbes(t17, x17, false);
   test_pbes(t19, x19, false);
+  test_pbes(t20, x20, false);
+  test_pbes(t21, x21, false);
+  test_pbes(t22, x22, false);
 
   data::detail::set_enumerator_iteration_limit(10); // This final test requires 50*50 enumerations and the default limit of 1000 takes too long.
   test_pbes(t18, x18, true);

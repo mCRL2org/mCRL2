@@ -10,7 +10,9 @@
 #ifndef MCRL2_PBES_CONSTELM_H
 #define MCRL2_PBES_CONSTELM_H
 
+#include <algorithm>
 #include <ranges>
+#include <set>
 
 #include "mcrl2/pbes/algorithms.h"
 #include "mcrl2/pbes/pbes_rewriter_type.h"
@@ -37,53 +39,112 @@ void make_constelm_substitution(const std::map<data::variable, data::data_expres
   }
 }
 
-class quantified_variable
+class quantified_variable_set
 {
 protected:
   bool m_is_forall;
-  data::variable m_var;
+  std::set<data::variable> m_vars;
 
 public:
-  quantified_variable(bool is_forall, const data::variable& var)
+  quantified_variable_set(bool is_forall, std::set<data::variable> vars)
   : m_is_forall(is_forall)
-  , m_var(var)
+  , m_vars(std::move(vars))
   {}
 
-  bool is_forall() const
+  bool is_forall() const { return m_is_forall; }
+
+  const std::set<data::variable>& variables() const { return m_vars; }
+
+  bool empty() const { return m_vars.empty(); }
+
+  bool contains(const data::variable& v) const { return m_vars.find(v) != m_vars.end(); }
+
+  void erase(const data::variable& v)
   {
-    return m_is_forall;
+    m_vars.erase(v);
   }
 
-  const data::variable& variable() const
-  {
-    return m_var;
-  }
+  template <typename Iter>
+  void insert(Iter first, Iter last) { m_vars.insert(first, last); }
 
-  bool operator==(const quantified_variable& other) const = default;
-  bool operator!=(const quantified_variable& other) const = default;
+  bool operator==(const quantified_variable_set& other) const = default;
+  bool operator!=(const quantified_variable_set& other) const = default;
 
-  bool operator<(const quantified_variable& other) const
+  bool operator<(const quantified_variable_set& other) const
   {
-    return m_is_forall < other.m_is_forall || (m_is_forall == other.m_is_forall && m_var < other.m_var);
+    return std::tie(m_is_forall, m_vars) < std::tie(other.m_is_forall, other.m_vars);
   }
 
   pbes_expression make_expr(const pbes_expression& expr) const
   {
-    return m_is_forall ? pbes_expression(forall(data::variable_list({m_var}), expr)) : pbes_expression(exists(data::variable_list({m_var}), expr));
+    if (m_vars.empty()) return expr;
+    data::variable_list vars(m_vars.begin(), m_vars.end());
+    return m_is_forall ? pbes_expression(forall(vars, expr)) : pbes_expression(exists(vars, expr));
   }
 
   std::string to_string() const
   {
     std::ostringstream out;
-    out << (is_forall() ? "forall " : "exists ") << variable() << ": " << variable().sort() << ". ";
+    out << (m_is_forall ? "forall " : "exists ") << "{";
+    bool first = true;
+    for (const data::variable& v: m_vars)
+    {
+      if (!first) out << ", ";
+      out << v << ": " << v.sort();
+      first = false;
+    }
+    out << "}. ";
     return out.str();
   }
 };
 
+using qvar_list = std::list<quantified_variable_set>;
+
+/// \brief Merge adjacent blocks that have the same quantifier type.
+inline void normalize(qvar_list& q)
+{
+  qvar_list result;
+  for (const quantified_variable_set& block: q)
+  {
+    if (!result.empty() && result.back().is_forall() == block.is_forall())
+    {
+      result.back().insert(block.variables().begin(), block.variables().end());
+    }
+    else
+    {
+      result.push_back(block);
+    }
+  }
+  q = std::move(result);
+}
+
+/// \brief Compute the longest common suffix of two quantifier lists.
+/// Adjacent blocks of the same type are intersected; the result is the infimum.
+inline qvar_list common_suffix(const qvar_list& a, const qvar_list& b)
+{
+  qvar_list result;
+  auto ia = a.rbegin();
+  auto ib = b.rbegin();
+  while (ia != a.rend() && ib != b.rend() && ia->is_forall() == ib->is_forall())
+  {
+    std::set<data::variable> common;
+    std::set_intersection(ia->variables().begin(), ia->variables().end(),
+                          ib->variables().begin(), ib->variables().end(),
+                          std::inserter(common, common.end()));
+    if (common.empty()) break;
+    const std::size_t n = common.size();
+    result.push_front(quantified_variable_set(ia->is_forall(), std::move(common)));
+    if (n != ia->variables().size() || n != ib->variables().size()) break;
+    ++ia;
+    ++ib;
+  }
+  return result;
+}
+
 /// \brief A quantified predicate variable instantiation
 struct QPVI
 {
-  std::list<quantified_variable> Q;
+  qvar_list Q;
   propositional_variable_instantiation X_e;
 
   bool operator<(const QPVI& other) const
@@ -130,7 +191,6 @@ struct edge_condition_traverser: public pbes_expression_traverser<edge_condition
 
   using stack_elem = edge_traverser_stack_elem;
   using edge_map = stack_elem::edge_map;
-  using qvar_list = std::list<detail::quantified_variable>;
 
   std::vector<stack_elem> condition_fv_stack;
   std::list<pbes_expression> quantified_context;
@@ -366,13 +426,19 @@ struct edge_condition_traverser: public pbes_expression_traverser<edge_condition
   {
     // Build list of qvars from quantifier scope
     qvar_list qvars;
-    for(const pbes_expression& expr: quantified_context)
+    for (const pbes_expression& expr: quantified_context)
     {
       assert(is_forall(expr) || is_exists(expr));
-      data::variable_list vars(is_forall(expr) ? atermpp::down_cast<forall>(expr).variables() : atermpp::down_cast<exists>(expr).variables());
-      for(const data::variable& v: vars)
+      const bool is_forall_q = is_forall(expr);
+      data::variable_list vars = is_forall_q ? atermpp::down_cast<forall>(expr).variables()
+                                             : atermpp::down_cast<exists>(expr).variables();
+      if (!qvars.empty() && qvars.back().is_forall() == is_forall_q)
       {
-        qvars.emplace_back(is_forall(expr), v);
+        qvars.back().insert(vars.begin(), vars.end());
+      }
+      else
+      {
+        qvars.emplace_back(is_forall_q, std::set<data::variable>(vars.begin(), vars.end()));
       }
     }
     QPVI Q_X_e{.Q = qvars, .X_e = x};
@@ -403,7 +469,7 @@ class pbes_constelm_algorithm
   protected:
     /// \brief A map with constraints on the vertices of the graph
     using constraint_map = std::map<data::variable, data::data_expression>;
-    using qvar_list = std::list<detail::quantified_variable>;
+    using qvar_list = detail::qvar_list;
 
     /// \brief Compares data expressions for equality.
     const DataRewriter& m_data_rewriter;
@@ -467,7 +533,7 @@ class pbes_constelm_algorithm
         {
           std::ostringstream out;
           out << "(" << m_source.name() << ", " << m_target.name() << ")  label = ";
-          for(const detail::quantified_variable& qv: m_qvars)
+          for(const detail::quantified_variable_set& qv: m_qvars)
           {
             out << qv.to_string();
           }
@@ -521,31 +587,41 @@ class pbes_constelm_algorithm
           detail::make_constelm_substitution(constraints, sigma);
 
           qvar_list result;
-          for (const auto& it: std::ranges::reverse_view(Q))
+          for (const detail::quantified_variable_set& block: std::ranges::reverse_view(Q))
           {
-            bool is_forall = it.is_forall();
-            const data::variable& var = it.variable();
+            const bool is_forall = block.is_forall();
             // Variable of a universal quantifier cannot occur in the disjunctive context
             // Variable of an existential quantifier cannot occur in the conjunctive context
             const std::set<data::variable>& context = is_forall ? m_disj_context : m_conj_context;
-            bool none_occurs_in_context = true;
+            std::set<data::variable> pushable;
 
-            auto it_pvi = m_target.parameters().begin();
-            auto it_def = par_def.begin();
-            for (; it_pvi != m_target.parameters().end(); ++it_pvi, ++it_def)
+            for (const data::variable& var: block.variables())
             {
-              if (context.find(*it_def) != context.end() && data::search_free_variable(rewr(*it_pvi, sigma), var))
+              bool none_occurs_in_context = true;
+              auto it_pvi = m_target.parameters().begin();
+              auto it_def = par_def.begin();
+              for (; it_pvi != m_target.parameters().end(); ++it_pvi, ++it_def)
               {
-                none_occurs_in_context = false;
-                break;
+                if (context.find(*it_def) != context.end() && data::search_free_variable(rewr(*it_pvi, sigma), var))
+                {
+                  none_occurs_in_context = false;
+                  break;
+                }
+              }
+              if (none_occurs_in_context)
+              {
+                pushable.insert(var);
               }
             }
 
-            if (none_occurs_in_context)
+            if (pushable.empty())
             {
-              result.push_front(it);
+              break;
             }
-            else
+            ///TODO: make this neater
+            const std::size_t n = pushable.size();
+            result.push_front(detail::quantified_variable_set(is_forall, std::move(pushable)));
+            if (n != block.variables().size())
             {
               break;
             }
@@ -585,7 +661,7 @@ class pbes_constelm_algorithm
           std::set<data::variable> free_vars = data::find_free_variables(e);
           return std::ranges::all_of(free_vars, [&](const data::variable& v)
             {
-              return std::ranges::find_if(qvars, [&](const detail::quantified_variable& qvar){ return qvar.variable() == v; }) != qvars.cend();
+              return std::ranges::any_of(qvars, [&](const detail::quantified_variable_set& qvar){ return qvar.contains(v); });
             });
         }
 
@@ -603,12 +679,49 @@ class pbes_constelm_algorithm
             }
             deleted_constraints.clear();
 
-            auto del_i = std::find_if(m_qvars.rbegin(), m_qvars.rend(), [&](const detail::quantified_variable& qv)
+            // if (vars_deleted.empty())
+            // {
+            //   break;
+            // }
+
+            mCRL2log(log::log_level_t::debug) << "vars_deleted " << core::detail::print_set(vars_deleted) << std::endl;
+            mCRL2log(log::log_level_t::debug) << "m_qvars(1): ";
+            for (const auto& qv: m_qvars)
             {
-              return vars_deleted.find(qv.variable()) != vars_deleted.end();
+              mCRL2log(log::log_level_t::debug) << qv.to_string();
+            }
+            mCRL2log(log::log_level_t::debug) << std::endl;
+
+
+            auto del_i = std::find_if(m_qvars.rbegin(), m_qvars.rend(), [&](const detail::quantified_variable_set& qv)
+            {
+              return std::ranges::any_of(qv.variables(), [&](const data::variable& v)
+              {
+                return vars_deleted.find(v) != vars_deleted.end();
+              });
             });
-            // Remove quantified variables up to and including del_i
-            m_qvars.erase(m_qvars.begin(), del_i.base());
+            if (del_i != m_qvars.rend())
+            {
+              // Remove quantified variables up to and including del_i
+              mCRL2log(log::log_level_t::debug) << "found_set " << del_i->to_string() << std::endl;
+              for (const data::variable& v: vars_deleted)
+              {
+                del_i->erase(v);
+              }
+              if (!del_i->empty())
+              {
+                ++del_i;
+              }
+              m_qvars.erase(m_qvars.begin(), del_i.base());
+            }
+
+
+            mCRL2log(log::log_level_t::debug) << "m_qvars(2): ";
+            for (const auto& qv: m_qvars)
+            {
+              mCRL2log(log::log_level_t::debug) << qv.to_string();
+            }
+            mCRL2log(log::log_level_t::debug) << std::endl;
 
             for (const data::variable& par: m_variable.parameters())
             {
@@ -677,7 +790,7 @@ class pbes_constelm_algorithm
         {
           std::ostringstream out;
           out << m_variable << "  assertions = ";
-          for(const detail::quantified_variable& v: quantified_variables())
+          for(const detail::quantified_variable_set& v: quantified_variables())
           {
             out << v.to_string();
           }
@@ -690,9 +803,11 @@ class pbes_constelm_algorithm
 
         /// \brief Assign new values to the parameters of this vertex, and update the constraints accordingly.
         /// The new values have a number of constraints.
-        bool update(const qvar_list& qvars, const data::data_expression_list& e, const constraint_map& e_constraints, const DataRewriter& datar)
+        bool update(const qvar_list& qvars_in, const data::data_expression_list& e, const constraint_map& e_constraints, const DataRewriter& datar)
         {
           bool changed = false;
+          qvar_list qvars = qvars_in;
+          detail::normalize(qvars);
 
           data::variable_list params = m_variable.parameters();
           data::rewriter::substitution_type sigma;
@@ -724,11 +839,10 @@ class pbes_constelm_algorithm
           }
           else
           {
-            // Find longest common suffix of qvars
-            auto mismatch_it = std::mismatch(m_qvars.rbegin(), m_qvars.rend(), qvars.rbegin(), qvars.rend()).first;
-            changed |= mismatch_it != m_qvars.rend();
-            // Remove the outer quantifiers, up to and including mismatch_it
-            m_qvars.erase(m_qvars.begin(), mismatch_it.base());
+            // Find the longest common suffix of m_qvars and qvars
+            qvar_list new_qvars = detail::common_suffix(m_qvars, qvars);
+            changed |= (new_qvars != m_qvars);
+            m_qvars = std::move(new_qvars);
 
             // Find constraints for which f[i] = e[i] and for which all free
             // variables are bound in m_qvars (which may have changed).
@@ -955,11 +1069,9 @@ class pbes_constelm_algorithm
           }
           if (!is_false(needs_update))
           {
-            bool changed = v.update(
-                              concat(e.quantifier_inside_approximation(u, m_data_rewriter), e.quantified_variables()),
-                              e.target().parameters(),
-                              u.constraints(),
-                              m_data_rewriter);
+            qvar_list new_qvars = concat(e.quantifier_inside_approximation(u, m_data_rewriter), e.quantified_variables());
+            detail::normalize(new_qvars);
+            bool changed = v.update(new_qvars, e.target().parameters(), u.constraints(), m_data_rewriter);
             if (changed)
             {
               todo.push_back(v.variable());
