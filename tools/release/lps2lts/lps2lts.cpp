@@ -329,9 +329,9 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
          }
       }
 
-      options.rewrite_actions = output_format!=lts::lts_type::lts_none ||
-                                options.save_error_trace ||
-                                options.generate_traces;
+      options.rewrite_actions = output_format != lts::lts_type::lts_none || options.save_error_trace
+                                || options.generate_traces || !options.action_names_to_detect.empty()
+                                || !multiaction_strings.empty();
 
       if (parser.has_option("project") && (parser.has_option("cached") || parser.has_option("global-cache")))
       {
