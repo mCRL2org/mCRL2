@@ -116,9 +116,14 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
                  "state space is branching bisimilar to the state space of the lps. The generation "
                  "algorithm that is used does not require the linear process to be tau convergent. ", 'c');
       desc.add_option("out", utilities::make_mandatory_argument("FORMAT"), "save the output in the specified FORMAT. ", 'o');
-      desc.add_option("tau", utilities::make_mandatory_argument("NAMES"),
-                 "consider actions that occur in the comma-separated list of action names "
-                 "NAMES to be internal. This setting only affects the option --divergence.");
+      desc.add_option("tau",
+        utilities::make_mandatory_argument("NAMES"),
+        "consider actions that occur in the comma-separated list of action names "
+        "NAMES to be internal when checking for divergences; requires --divergence. "
+        "These actions are then also hidden for --action and --multiaction: they are left out "
+        "of a multi-action before it is checked, and a multi-action that consists of such "
+        "actions only counts as tau. Reported transitions and traces show the original "
+        "multi-actions. The actions to detect must not be hidden.");
       desc.add_option("strategy", utilities::make_enum_argument<lps::exploration_strategy>("NAME")
                    .add_value_short(lps::exploration_strategy::es_breadth, "b", true)
                    .add_value_short(lps::exploration_strategy::es_depth, "d")
@@ -173,11 +178,17 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
                [&](const process::action_label& label) { return label.name() == name; });
     }
 
-    // Checks that the names of --tau and --action are declared.
+    // Checks that the names of --tau and --action are declared, and that the actions of --action and
+    // --multiaction are not hidden by --tau, as a hidden action can never be detected.
     void check_actions(const process::action_label_list& action_labels) const
     {
+      using utilities::detail::contains;
       for (const core::identifier_string& name: options.actions_internal_for_divergencies)
       {
+        if (std::string(name) == "tau")
+        {
+          throw mcrl2::runtime_error("Action tau cannot be given to --tau, because it is always hidden.");
+        }
         if (!is_declared(name, action_labels))
         {
           throw mcrl2::runtime_error("Action label " + core::pp(name) + " is not declared.");
@@ -189,7 +200,23 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
         {
           throw mcrl2::runtime_error("Action label " + core::pp(name) + " is not declared.");
         }
+        if (contains(options.actions_internal_for_divergencies, name))
+        {
+          throw mcrl2::runtime_error(
+            "Action " + core::pp(name) + " cannot be detected, because it is hidden by --tau.");
+        }
         mCRL2log(log::log_level_t::verbose) << "Checking for action " << name << "\n";
+      }
+      for (const lps::multi_action& a: options.multiactions_to_detect)
+      {
+        for (const process::action& a_i: a.actions())
+        {
+          if (contains(options.actions_internal_for_divergencies, a_i.label().name()))
+          {
+            throw mcrl2::runtime_error("Multi-action " + lps::pp(a) + " cannot be detected, because "
+                                       + core::pp(a_i.label().name()) + " is hidden by --tau.");
+          }
+        }
       }
     }
 
