@@ -26,6 +26,78 @@ using data::tools::rewriter_tool;
 using pbes_system::tools::pbes_input_tool;
 using pbes_system::tools::pbes_rewriter_tool;
 
+#ifdef MCRL2_ENABLE_SYLVAN
+#include <exception>
+#include <lace.h>
+
+namespace mcrl2::pbes_system
+{
+
+struct pbescegps_lazy_task_args
+{
+  const std::string* input_filename;
+  const utilities::file_format* input_format;
+  const pbescegps_options* options;
+  bool result;
+  std::exception_ptr error;
+};
+
+TASK_DECL_1(bool, pbescegps_lazy_task, pbescegps_lazy_task_args*);
+#define pbescegps_lazy_task(a) RUN(pbescegps_lazy_task, a)
+
+// Runs load + CEGAR on a Lace worker so all aterm reference variables stay on
+// one thread.
+TASK_IMPL_1(bool, pbescegps_lazy_task, pbescegps_lazy_task_args*, args)
+{
+  try
+  {
+    pbes p;
+    load_pbes(p, *args->input_filename, *args->input_format);
+    pbes_system::algorithms::normalize(p);
+    pbescegps_iterator iterator;
+    args->result = iterator.run_cegps_algorithm(p, *args->options);
+  }
+  catch (...)
+  {
+    args->error = std::current_exception();
+  }
+  return true;
+}
+
+bool pbescegps_lazy(const std::string& input_filename,
+  const utilities::file_format& input_format,
+  const pbescegps_options& options)
+{
+  const pbessolvesymbolic_settings settings
+    = parse_solve_symbolic_args(options.solve_symbolic_args, options.rewrite_strategy);
+  detail::sylvan_runtime runtime(settings.runtime.threads.value_or(options.number_of_threads),
+    settings.runtime.memory_limit,
+    settings.runtime.initial_ratio,
+    settings.runtime.table_ratio,
+    settings.runtime.lace_dqsize,
+    settings.runtime.lace_stacksize);
+  pbescegps_lazy_task_args args{.input_filename = &input_filename,
+    .input_format = &input_format,
+    .options = &options,
+    .result = false,
+    .error = nullptr};
+  std::optional<mcrl2::log::scoped_reporting_level> reporting_level_scope;
+  if (mcrl2::log::logger::get_reporting_level() > mcrl2::log::log_level_t::verbose)
+  {
+    reporting_level_scope.emplace(mcrl2::log::log_level_t::verbose);
+  }
+  pbescegps_lazy_task(&args);
+  reporting_level_scope.reset();
+  if (args.error)
+  {
+    std::rethrow_exception(args.error);
+  }
+  return args.result;
+}
+
+} // namespace mcrl2::pbes_system
+#endif
+
 class pbescegps_tool : public parallel_tool<pbes_input_tool<pbes_rewriter_tool<rewriter_tool<input_tool>>>>
 {
 protected:
@@ -40,12 +112,21 @@ protected:
     m_options.instantiate_infinite_quantifier_guards = parser.has_option("instantiate-infinite-quantifier-guards");
     m_options.rules_ideal = parser.has_option("rules-ideal");
     m_options.solve_symbolic = parser.has_option("solve-symbolic-args");
+    m_options.solve_symbolic_lazy = parser.has_option("symbolic-structure-graph-lazy");
     m_options.stategraph = parser.has_option("stategraph");
     m_options.solve_symbolic_args = parser.option_argument_as<std::string>("solve-symbolic-args");
-    m_options.optimization = parser.option_argument_as<partial_solve_strategy>("optimization");
+    if (parser.has_option("long-strategy"))
+    {
+      m_options.optimization = parser.option_argument_as<partial_solve_strategy>("long-strategy");
+    }
+    else
+    {
+      m_options.optimization = partial_solve_strategy_from_short(parser.option_argument_as<int>("optimization"));
+    }
     m_options.number_of_threads = number_of_threads();
     m_options.initial_state_file = parser.option_argument_as<std::string>("initial-state");
     m_options.ruling_file = parser.option_argument("ruling");
+    m_options.minimum_ruling_strength = parser.option_argument_as<double>("minimum-ruling-strength");
 
     m_options.var_choice = parser.option_argument_as<var_choice_strategy>("var-choice");
   }
@@ -63,8 +144,18 @@ protected:
       'g');
     desc.add_option("stategraph", "Use stategraph for each under and overapproximation.");
     desc.add_option("optimization",
+      utilities::make_enum_argument<int>("STRATEGY")
+        .add_value_desc(0, "No on-the-fly solving is applied", true)
+        .add_value_desc(1, "Propagate solved equations using an attractor.")
+        .add_value_desc(2, "Detect winning loops.")
+        .add_value_desc(3, "Solve subgames using a fatal attractor.")
+        .add_value_desc(4, "Solve subgames using the solver."),
+      "Use optimization STRATEGY while solving approximations. Strategies 1-4 periodically apply on-the-fly "
+      "solving, which may lead to early termination.",
+      's');
+    desc.add_hidden_option("long-strategy",
       utilities::make_enum_argument<partial_solve_strategy>("STRATEGY")
-        .add_value_desc(partial_solve_strategy::no_optimisation, "Do not apply any optimizations.", true)
+        .add_value_desc(partial_solve_strategy::no_optimisation, "Do not apply any optimizations.")
         .add_value_desc(partial_solve_strategy::remove_self_loops, "Remove self loops.")
         .add_value_desc(partial_solve_strategy::propagate_solved_equations_using_substitution,
           "Propagate solved equations using substitution.")
@@ -79,13 +170,22 @@ protected:
         .add_value_desc(partial_solve_strategy::solve_subgames_using_solver, "Solve subgames using the solver.")
         .add_value_desc(partial_solve_strategy::detect_winning_loops_original,
           "Detect winning loops (original version)."),
-      "Use optimization STRATEGY while solving approximations.",
-      's');
+      "use strategy STRATEGY (N.B. This is a developer option that overrides --optimization)",
+      'l');
     desc.add_option("solve-symbolic-args",
       utilities::make_optional_argument("STR", ""),
-      "Solve the PBES symbolically using the following arguments, which are passed verbatim to pbessolvesymbolic. "
-      "The outer -r/--rewriter option is not forwarded, so the rewriter for the symbolic solver must be set here "
-      "explicitly (e.g. -rjittyc); it defaults to the rewriter of pbessolvesymbolic itself.");
+      "Solve the PBES symbolically using the following arguments. Without "
+      "--symbolic-structure-graph-lazy they are passed verbatim to pbessolvesymbolic; the outer -r/--rewriter option "
+      "is not forwarded there, so the rewriter for the symbolic solver must be set here explicitly (e.g. -rjittyc); it "
+      "defaults to the rewriter of pbessolvesymbolic itself. With --symbolic-structure-graph-lazy the same arguments "
+      "are parsed in-process instead: they configure the in-process symbolic solver, the outer -r/--rewriter is their "
+      "default, --threads sets the number of Lace workers, and options that only a spawned pbessolvesymbolic can act "
+      "on (--file, --evidence-file, --structure-graph-*, --info) are rejected.");
+    desc.add_option("symbolic-structure-graph-lazy",
+      "Solve each approximation in-process (one Sylvan runtime for the whole run) and let refinement "
+      "lazily query the symbolic winning region instead of materialising a structure graph. This is the "
+      "in-process symbolic refinement mode. It does not spawn pbessolvesymbolic; --solve-symbolic-args are "
+      "parsed in-process instead, where options that only a spawned pbessolvesymbolic can act on are rejected. ");
     desc.add_option("var-choice",
       utilities::make_enum_argument<var_choice_strategy>("STRATEGY")
         .add_value_desc(var_choice_strategy::lhs, "The variable order of the left-hand side of the equation.", true)
@@ -97,6 +197,10 @@ protected:
         .add_value_desc(var_choice_strategy::ruling,
           "Prioritize based on the ruled-by ordering: pick the variable that rules the most others."),
       "Choose the method of choosing a variable on iteration.");
+    desc.add_option("minimum-ruling-strength",
+      utilities::make_optional_argument("PERCENT", "0"),
+      "Require a ruler to guard at least this percentage of a parameter's changes before adding a ruling edge. "
+      "The value must be between 0 and 100; the default is 0.");
     desc.add_option("initial-state",
       utilities::make_mandatory_argument("FILE"),
       "Read the initial set of abstracted parameters from FILE instead of abstracting all parameters. FILE contains "
@@ -124,6 +228,14 @@ public:
     mCRL2log(log::log_level_t::verbose) << "  input file:         " << m_input_filename << std::endl;
 
     m_options.rewrite_strategy = rewrite_strategy();
+#ifdef MCRL2_ENABLE_SYLVAN
+    if (m_options.solve_symbolic_lazy)
+    {
+      const bool result = pbescegps_lazy(input_filename(), pbes_input_format(), m_options);
+      mCRL2log(log::log_level_t::info) << (result ? "true" : "false") << std::endl;
+      return true;
+    }
+#endif
     pbescegps(input_filename(), pbes_input_format(), m_options);
 
     return true;

@@ -13,6 +13,7 @@
 #define BOOST_TEST_MODULE pbescegps_test
 #include <boost/test/included/unit_test.hpp>
 
+#include "mcrl2/data/parse.h"
 #include "mcrl2/data/pos.h"
 #include "mcrl2/pbes/detail/pbescegps_utilities.h"
 #include "mcrl2/pbes/pbes.h"
@@ -63,6 +64,37 @@ static pbescegps_options default_options()
   opts.rewrite_strategy = data::rewrite_strategy::jitty;
   opts.var_choice = var_choice_strategy::lhs;
   return opts;
+}
+
+BOOST_AUTO_TEST_CASE(test_remaining_parameter_cache_key_preserves_order)
+{
+  pbes first = txt2pbes("pbes nu X(a: Bool, b: Bool) = val(a); init X(false, true);");
+  pbes reordered = txt2pbes("pbes nu X(b: Bool, a: Bool) = val(a); init X(true, false);");
+  pbescegps_iterator iterator;
+
+  const auto first_parameters = iterator.compute_remaining_parameters(first);
+  const auto reordered_parameters = iterator.compute_remaining_parameters(reordered);
+  const core::identifier_string equation_name("X");
+
+  const std::set<data::variable> first_parameter_set(first_parameters.at(equation_name).begin(),
+    first_parameters.at(equation_name).end());
+  const std::set<data::variable> reordered_parameter_set(reordered_parameters.at(equation_name).begin(),
+    reordered_parameters.at(equation_name).end());
+  BOOST_CHECK(first_parameter_set == reordered_parameter_set);
+  BOOST_CHECK(first_parameters.at(equation_name) != reordered_parameters.at(equation_name));
+}
+
+BOOST_AUTO_TEST_CASE(test_remaining_parameter_cache_key_preserves_equation_membership)
+{
+  pbes first = txt2pbes("pbes nu X(a: Bool, b: Bool) = val(a);"
+                        "mu Y(a: Bool) = val(a);"
+                        "init X(false, true);");
+  pbes second = txt2pbes("pbes nu X(a: Bool) = val(a);"
+                         "mu Y(a: Bool, b: Bool) = val(a);"
+                         "init X(false);");
+  pbescegps_iterator iterator;
+
+  BOOST_CHECK(iterator.compute_remaining_parameters(first) != iterator.compute_remaining_parameters(second));
 }
 
 // nu equation, no transitions: nothing abstracted.
@@ -206,7 +238,29 @@ BOOST_AUTO_TEST_CASE(test_two_equations_shared_params)
   abstract_param_state final_state;
   BOOST_CHECK(!run_cegps(text, default_options(), final_state));
   BOOST_CHECK((abstracted_names(final_state, "Y") == std::set<std::string>{}));
-  BOOST_CHECK((abstracted_names(final_state, "X") == std::set<std::string>{"a"}));
+  BOOST_CHECK((abstracted_names(final_state, "X") == std::set<std::string>{}));
+}
+
+// Regression: the under-approximation may contain a PBES quantifier whose body was
+// simplified by the abstraction. Pruning the data specification dropped the
+// system-defined constructors of Nat, so the quantifier could no longer be
+// enumerated and the structure graph solver threw an exception.
+BOOST_AUTO_TEST_CASE(test_quantifiers_after_abstraction)
+{
+  const std::string text = R"pbes(pbes
+mu X0 = ((!((!X2) && ((exists u:Nat.((val(u < 3)) || (val(false)))) && (!X3(false, true))))) || (X0)) && ((!(forall u:Nat.((val(u < 3)) && ((val(false)) || (val(false)))))) && (val(true)));
+mu X1(n:Nat) = (forall w:Nat.((val(w < 3)) && (((exists u:Nat.((val(u < 3)) || (val(u < 3)))) || ((!(X2)) => (X0))) || (!(((val(n < 3)) || (val(false))) || (!X1(0))))))) && (val(n > 1));
+nu X2 = (val(false)) || ((((!(val(true))) && (X1(1))) => (!X3(true, true))) => (((!(X2)) || (val(true))) => (val(true))));
+nu X3(c:Bool, b:Bool) = (!(val(false))) => (((X1(1)) || ((!X2) => (val(c)))) || (((val(c)) => (val(false))) || (X0)));
+init X0;
+)pbes";
+  pbes p = txt2pbes(text, false);
+  algorithms::normalize(p);
+  pbescegps_iterator iterator;
+  abstract_param_state final_state;
+  BOOST_CHECK(iterator.run_cegps_algorithm(p, default_options(), final_state));
+  BOOST_CHECK((abstracted_names(final_state, "X3") == std::set<std::string>{"b", "c"}));
+  BOOST_CHECK((abstracted_names(final_state, "X1") == std::set<std::string>{"n"}));
 }
 
 // Regression: the candidate PVI comparison in select_variable advanced the
@@ -254,9 +308,276 @@ BOOST_AUTO_TEST_CASE(test_select_variable_strategy_alignment)
   data::rewriter datar(p.data(), opts.rewrite_strategy);
   ruling_relation_type ruling;
   pbescegps_refine_strategies refine;
+  detail::structure_graph_refinement_graph under_view(under_graph);
+  detail::structure_graph_refinement_graph over_view(over_graph);
+  BOOST_CHECK(
+    refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_view, over_view, datar, ruling));
+  BOOST_CHECK((abstracted_names(state, "X") == std::set<std::string>{"p"}));
+}
+
+// Regression: step_decorations must walk through an intermediate conjunction
+// (Y(true) && Z) to reach Z and un-abstract c there, instead of casting the
+// intermediate formula to a propositional variable instantiation.
+BOOST_AUTO_TEST_CASE(test_step_decorations_intermediate_vertex)
+{
+  std::string text = "pbes nu X(b: Bool, c: Bool) = (Y(b) && Z(c)) || (Y(c) && Z(b));"
+                     "mu Y(b: Bool) = val(b);"
+                     "nu Z(c: Bool) = val(c);"
+                     "init X(true, false);";
+  pbes p = txt2pbes(text);
+  pbescegps_options opts = default_options();
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  // Every equation is concrete, except for parameter c of Z.
+  abstract_param_state state;
+  for (const pbes_equation& equation: p.equations())
+  {
+    state.I[equation.variable().name()] = std::set<std::size_t>();
+    state.W[equation.variable().name()] = std::set<data::variable>();
+  }
+  const pbes_equation& eq = detail::find_equation_by_name(p, core::identifier_string("Z"))->get();
+  state.add_abstracted_variable(p,
+    core::identifier_string("Z"),
+    atermpp::down_cast<data::variable>(eq.variable().parameters().front()));
+
+  structure_graph under_graph;
+  structure_graph over_graph;
+  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph));
+  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph));
+
+  pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, opts);
+  pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, opts);
+  data::rewriter datar(p.data(), opts.rewrite_strategy);
+  ruling_relation_type ruling;
+  pbescegps_refine_strategies refine;
+  detail::structure_graph_refinement_graph under_view(under_graph);
+  detail::structure_graph_refinement_graph over_view(over_graph);
+
+  // The strategy of X goes through the intermediate conjunction Y(true) && Z.
+  const structure_graph::vertex& initial_vertex = under_graph.find_vertex(under_graph.initial_vertex());
+  BOOST_REQUIRE(initial_vertex.strategy != undefined_vertex());
+  BOOST_CHECK(!is_propositional_variable_instantiation(under_graph.find_vertex(initial_vertex.strategy).formula()));
+
+  BOOST_CHECK(
+    refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_view, over_view, datar, ruling));
+  // Reaching Z (and un-abstracting c) proves the walk did not stop at Y(true) && Z.
+  BOOST_CHECK((abstracted_names(state, "Z") == std::set<std::string>{}));
+}
+
+// Regression: the edge phase must traverse an intermediate vertex and continue
+// to the next transition. The under strategy path is X -> Y(true) && Z -> Z -> Y;
+// the decorations match, so step_decorations does not refine, and step_edges
+// must walk through the intermediate to compare the Z -> Y edge.
+BOOST_AUTO_TEST_CASE(test_step_edges_intermediate_vertex)
+{
+  const std::string text = "pbes nu X(b: Bool, c: Bool) = (Y(b) && Z(c)) || (Y(c) && Z(b));"
+                           "mu Y(b: Bool) = val(b);"
+                           "nu Z(c: Bool) = val(c);"
+                           "init X(true, false);";
+  pbes p = txt2pbes(text);
+  pbescegps_options opts = default_options();
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  abstract_param_state state;
+  for (const pbes_equation& equation: p.equations())
+  {
+    state.I[equation.variable().name()] = std::set<std::size_t>();
+    state.W[equation.variable().name()] = std::set<data::variable>();
+  }
+  const pbes_equation& eq = detail::find_equation_by_name(p, core::identifier_string("Z"))->get();
+  state.add_abstracted_variable(p,
+    core::identifier_string("Z"),
+    atermpp::down_cast<data::variable>(eq.variable().parameters().front()));
+
+  const data::data_expression_list x_args = data::make_data_expression_list(
+    std::vector<data::data_expression>{data::sort_bool::true_(), data::sort_bool::false_()});
+  const data::data_expression_list y_args
+    = data::make_data_expression_list(std::vector<data::data_expression>{data::sort_bool::true_()});
+  const data::data_expression_list z_args;
+  const propositional_variable_instantiation x("X", x_args);
+  const propositional_variable_instantiation y("Y", y_args);
+  const propositional_variable_instantiation z("Z", z_args);
+
+  // Under: X -> (Y && Z) -> Z -> Y, with matching decorations in the over graph.
+  structure_graph under_graph;
+  detail::manual_structure_graph_builder under_builder(under_graph);
+  under_builder.m_vertices.emplace_back(x,
+    structure_graph::decoration_type::d_none,
+    0,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{1},
+    1);
+  under_builder.m_vertices.emplace_back(and_(x, z),
+    structure_graph::decoration_type::d_conjunction,
+    0,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{2},
+    2);
+  under_builder.m_vertices.emplace_back(z,
+    structure_graph::decoration_type::d_none,
+    0,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{3},
+    3);
+  under_builder.m_vertices.emplace_back(y,
+    structure_graph::decoration_type::d_true,
+    1,
+    std::vector<structure_graph::index_type>{},
+    std::vector<structure_graph::index_type>{},
+    undefined_vertex());
+  under_builder.set_initial_state(0);
+  under_builder.finalize();
+
+  // Over: X, Z and Y with the same decorations, but no Z -> Y edge.
+  structure_graph over_graph;
+  detail::manual_structure_graph_builder over_builder(over_graph);
+  over_builder.m_vertices.emplace_back(x, structure_graph::decoration_type::d_none, 0);
+  over_builder.m_vertices.emplace_back(z, structure_graph::decoration_type::d_none, 0);
+  over_builder.m_vertices.emplace_back(y, structure_graph::decoration_type::d_true, 1);
+  over_builder.set_initial_state(0);
+  over_builder.finalize();
+
+  pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, opts);
+  pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, opts);
+  data::rewriter datar(p.data(), opts.rewrite_strategy);
+  ruling_relation_type ruling;
+  pbescegps_refine_strategies refine;
+  detail::structure_graph_refinement_graph under_view(under_graph);
+  detail::structure_graph_refinement_graph over_view(over_graph);
+  BOOST_CHECK(
+    refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_view, over_view, datar, ruling));
+  // Refining Z is only reachable by the edge phase after it followed the
+  // intermediate vertex, since the decorations all match.
+  BOOST_CHECK((abstracted_names(state, "Z") == std::set<std::string>{}));
+}
+
+// Regression (found by random testing): step_decorations and step_edges reached
+// intermediate formulae such as X2 && X3 and cast them to propositional variable
+// instantiations.
+BOOST_AUTO_TEST_CASE(test_refinement_intermediate_vertices_random)
+{
+  std::string text
+    = "pbes\n"
+      "nu X0(c:Bool, b:Bool) = ((((val(true)) => ((X0(c, false)) => (val(c)))) => (X2(true, 1))) || ((val(b)) && "
+      "(val(b)))) && (X1(b, 1));\n"
+      "nu X1(c:Bool, m:Nat) = (((!X2(m < 3, 0)) => (val(m > 1))) && ((!X3(m < 3, m > 0)) => (val(m > 1)))) || "
+      "(!(((val(c)) => (!X1(m > 1, 1))) || (val(false))));\n"
+      "mu X2(b:Bool, n:Nat) = (((!(X2(n > 0, n + 1))) && (forall w:Nat.((val(w < 3)) && (val(n > 0))))) => "
+      "((((!(val(false))) && (X3(false, n < 2))) && (val(n < 2))) || (val(false)))) || (X1(true, 0));\n"
+      "mu X3(c:Bool, b:Bool) = (((val(false)) => ((exists t:Nat.((val(t < 3)) || (!X2(false, t + 1)))) && (!X3(b, "
+      "false)))) => (val(c))) && ((exists w:Nat.((val(w < 3)) || (val(false)))) || (forall t:Nat.((val(t < 3)) && "
+      "((val(c)) => (X0(t > 1, t < 3))))));\n"
+      "init X0(true, true);\n";
+  pbes p = txt2pbes(text);
+  algorithms::normalize(p);
+  pbescegps_iterator iterator;
+  BOOST_CHECK(iterator.run_cegps_algorithm(p, default_options()));
+}
+
+// A refinement graph given by hand. find_matching_vertex always returns the
+// configured index, so the matching vertex may belong to an equation that does
+// not exist in the approximation PBES (as happens with symbolic structure graphs
+// when simplification removes an equation).
+class fixed_refinement_graph : public detail::refinement_graph
+{
+public:
+  std::vector<detail::refinement_vertex> vertices;
+  index_type matching_index = 0;
+  mutable std::vector<detail::fixed_parameters> matching_calls;
+
+  bool is_empty() const override
+  {
+    return vertices.empty();
+  }
+
+  void print(std::ostream& out, std::size_t) const override
+  {
+    out << "fixed refinement graph with " << vertices.size() << " vertices";
+  }
+
+  index_type initial_vertex() const override
+  {
+    return 0;
+  }
+
+  const detail::refinement_vertex& find_vertex(index_type u) const override
+  {
+    return vertices.at(u);
+  }
+
+  std::set<core::identifier_string> equation_names() const override
+  {
+    return {core::identifier_string("X")};
+  }
+
+  bool has_edge(index_type, index_type) const override
+  {
+    return false;
+  }
+
+  index_type find_matching_vertex(const core::identifier_string&,
+    const detail::fixed_parameters& fixed_positions) const override
+  {
+    matching_calls.push_back(fixed_positions);
+    return matching_index;
+  }
+};
+
+// Regression: select_variable looked up the equation of the matching vertex with
+// map::at, which throws std::out_of_range when that equation is not part of the
+// over-approximation PBES. The lookup must tolerate this and refinement must still
+// make progress.
+BOOST_AUTO_TEST_CASE(test_select_variable_matching_equation_missing_from_approximation)
+{
+  std::string text = "pbes nu X(p: Bool, q: Bool, n: Nat) ="
+                     "(val(p) || X(true, !q, 5))"
+                     " && (val(q) && (X(true, !q, 7) || (X(true, !q, 9) && val(n < 5))));"
+                     "init X(false, false, 0);";
+  pbes p = txt2pbes(text);
+  pbescegps_options opts = default_options();
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  abstract_param_state state;
+  const pbes_equation& eq = detail::find_equation_by_name(p, core::identifier_string("X"))->get();
+  const data::variable_list params = eq.variable().parameters();
+  state.add_abstracted_variable(p, core::identifier_string("X"), atermpp::down_cast<data::variable>(*params.begin()));
+  state.add_abstracted_variable(p,
+    core::identifier_string("X"),
+    atermpp::down_cast<data::variable>(*std::next(params.begin())));
+
+  // Under-approximation: a FALSE vertex for X. Over-approximation: its matching
+  // vertex is an equation Z that is not in the approximation PBES.
+  detail::refinement_vertex under_vertex;
+  under_vertex.m_formula = p.initial_state();
+  under_vertex.decoration = structure_graph::decoration_type::d_false;
+  under_vertex.rank = 0;
+  fixed_refinement_graph under_graph;
+  under_graph.vertices.push_back(under_vertex);
+
+  detail::refinement_vertex over_x_vertex;
+  over_x_vertex.m_formula = p.initial_state();
+  over_x_vertex.decoration = structure_graph::decoration_type::d_true;
+  over_x_vertex.rank = 0;
+  detail::refinement_vertex over_z_vertex;
+  over_z_vertex.m_formula
+    = propositional_variable_instantiation(core::identifier_string("Z"), data::data_expression_list());
+  over_z_vertex.decoration = structure_graph::decoration_type::d_true;
+  over_z_vertex.rank = 0;
+  fixed_refinement_graph over_graph;
+  over_graph.vertices = {over_x_vertex, over_z_vertex};
+  over_graph.matching_index = 1;
+
+  pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, opts);
+  pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, opts);
+  data::rewriter datar(p.data(), opts.rewrite_strategy);
+  ruling_relation_type ruling;
+  pbescegps_refine_strategies refine;
   BOOST_CHECK(
     refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_graph, over_graph, datar, ruling));
-  BOOST_CHECK((abstracted_names(state, "X") == std::set<std::string>{"p"}));
+  BOOST_CHECK(abstracted_names(state, "X").size() < 2);
 }
 
 // Checks that two structure graphs have the same vertices and edges.
@@ -347,5 +668,249 @@ BOOST_AUTO_TEST_CASE(test_structure_graph_binary_keeps_function_symbol_sort)
   std::ostringstream after;
   after << loaded;
   BOOST_CHECK_EQUAL(before.str(), after.str());
+}
+#endif
+
+#ifdef MCRL2_ENABLE_SYLVAN
+BOOST_AUTO_TEST_CASE(test_lazy_symbolic_reachability_options)
+{
+  pbescegps_options opts;
+  opts.solve_symbolic_lazy = true;
+  opts.rewrite_strategy = data::rewrite_strategy::jitty_prover;
+
+  symbolic_reachability_options reach = lazy_symbolic_reachability_options(opts);
+  BOOST_CHECK(reach.rewrite_strategy == data::rewrite_strategy::jitty_prover);
+  BOOST_CHECK(reach.compute_strategy);
+
+  opts.solve_symbolic_args = "-rjitty --max-iterations=7 --solve-strategy=2 --cached";
+  reach = lazy_symbolic_reachability_options(opts);
+  BOOST_CHECK(reach.rewrite_strategy == data::rewrite_strategy::jitty);
+  BOOST_CHECK_EQUAL(reach.max_iterations, 7u);
+  BOOST_CHECK_EQUAL(reach.solve_strategy, 2u);
+  BOOST_CHECK(reach.cached);
+  BOOST_CHECK(reach.compute_strategy);
+
+  opts.solve_symbolic_args = "--solve-strategy=5";
+  reach = lazy_symbolic_reachability_options(opts);
+  BOOST_CHECK_EQUAL(reach.solve_strategy, 0u);
+
+  opts.solve_symbolic_args = "--file=example.lps";
+  BOOST_CHECK_THROW(lazy_symbolic_reachability_options(opts), mcrl2::runtime_error);
+
+  // The enumeration limit is process-global, so it must be set on pbescegps itself.
+  opts.solve_symbolic_args = "-Q0";
+  BOOST_CHECK_THROW(lazy_symbolic_reachability_options(opts), mcrl2::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(test_lazy_shared_rewriter_data_specification)
+{
+  const std::string text = "pbes nu Y(a: Bool) = val(a) || Y(!a); init Y(false);";
+  for (var_choice_strategy var_choice: {var_choice_strategy::lhs, var_choice_strategy::ruling})
+  {
+    pbes p = txt2pbes(text, false);
+    pbescegps_options options = default_options();
+    options.solve_symbolic_lazy = true;
+    options.var_choice = var_choice;
+    const symbolic_reachability_options reach_options = lazy_symbolic_reachability_options(options);
+    const data::data_specification data_spec = lazy_symbolic_rewriter_data_specification(p, options, reach_options);
+    const data::basic_sort propvar_sort("PropositionalVariable");
+    const data::function_symbol y("Y", propvar_sort);
+    const data::rewriter rewriter(data_spec, data::rewrite_strategy::jitty);
+
+    for (const data::function_symbol& constructor: data_spec.constructors(propvar_sort))
+    {
+      const data::data_expression equality
+        = data::parse_data_expression(data::pp(y) + " == " + data::pp(constructor), data_spec);
+      BOOST_CHECK_EQUAL(rewriter(equality) == data::sort_bool::true_(), constructor == y);
+    }
+  }
+}
+
+// Refinement looks up vertices by positions into the solved graph's argument list.
+// When pbes2srf introduces an auxiliary equation with a quantified parameter, that
+// parameter participates in the unified parameter order and can shift the positions
+// of data parameters. Verify that refinement uses positions in the actual post-SRF
+// order instead of a reconstruction from the approximation PBES.
+BOOST_AUTO_TEST_CASE(test_symbolic_refinement_uses_post_srf_parameter_positions)
+{
+  const std::string text = R"pbes(pbes
+nu A(a: Bool) = B(true, a) && (exists q: Bool. (B(true, q) && B(true, !q)));
+nu B(c: Bool, d: Bool) = val(d) || B(c, !d);
+init A(true);
+)pbes";
+  pbes p = txt2pbes(text, false);
+  algorithms::normalize(p);
+
+  pbescegps_options options = default_options();
+  options.solve_symbolic = true;
+  pbescegps_iterator iterator;
+  iterator.initialize(p, options);
+
+  // Abstract everything except B.d, so B.d is a common parameter that
+  // refinement has to match by position.
+  abstract_param_state state;
+  for (const pbes_equation& equation: p.equations())
+  {
+    for (const data::variable& parameter: equation.variable().parameters())
+    {
+      state.add_abstracted_variable(p, equation.variable().name(), parameter);
+    }
+  }
+  const data::variable b_d = atermpp::as_vector(
+    detail::find_equation_by_name(p, core::identifier_string("B"))->get().variable().parameters())[1];
+  state.remove_abstracted_variable(p, core::identifier_string("B"), b_d);
+
+  pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, options);
+  pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, options);
+
+  // The solved symbolic graph lists its arguments in the post-SRF unified order.
+  const srf_pbes srf = detail::make_srf_pbes(under_pbes, lazy_symbolic_reachability_options(options));
+  const std::vector<data::variable> actual_order = atermpp::as_vector(srf.equations().front().variable().parameters());
+  const auto actual_d_it = std::find(actual_order.begin(), actual_order.end(), b_d);
+  BOOST_REQUIRE(actual_d_it != actual_order.end());
+  const std::size_t actual_d_index = static_cast<std::size_t>(std::distance(actual_order.begin(), actual_d_it));
+
+  std::vector<data::data_expression> arguments;
+  arguments.reserve(actual_order.size());
+  for (std::size_t i = 0; i < actual_order.size(); ++i)
+  {
+    arguments.push_back(i % 2 == 0 ? data::sort_bool::true_() : data::sort_bool::false_());
+  }
+  const propositional_variable_instantiation b_pvi(core::identifier_string("B"),
+    data::make_data_expression_list(arguments));
+
+  detail::refinement_vertex under_vertex;
+  under_vertex.m_formula = b_pvi;
+  under_vertex.decoration = structure_graph::decoration_type::d_false;
+  under_vertex.rank = 0;
+  fixed_refinement_graph under_graph;
+  under_graph.vertices.push_back(under_vertex);
+
+  detail::refinement_vertex over_vertex = under_vertex;
+  over_vertex.decoration = structure_graph::decoration_type::d_true;
+  fixed_refinement_graph over_graph;
+  over_graph.vertices.push_back(over_vertex);
+  over_graph.matching_index = 0;
+
+  data::rewriter datar(p.data(), options.rewrite_strategy);
+  ruling_relation_type ruling;
+  pbescegps_refine_strategies refine;
+  refine.refine_using_strategies(p, under_pbes, over_pbes, state, options, under_graph, over_graph, datar, ruling);
+
+  BOOST_REQUIRE(!over_graph.matching_calls.empty());
+  bool saw_actual_position = false;
+  for (const detail::fixed_parameters& call: over_graph.matching_calls)
+  {
+    for (const auto& [position, value]: call)
+    {
+      (void)value;
+      saw_actual_position = saw_actual_position || position == actual_d_index;
+    }
+  }
+  BOOST_CHECK_MESSAGE(saw_actual_position,
+    "refinement did not query the actual post-SRF position " << actual_d_index << " of parameter " << b_d);
+}
+
+// Regression: a non-simple existential quantifier in a PBES body makes pbes2srf
+// introduce an auxiliary equation whose parameters include the quantified
+// variables. Refinement must still reach the same verdict and un-abstract the
+// same parameters with the explicit and lazy symbolic backends.
+TASK_DECL_0(bool, pbescegps_lazy_quantified_test_task);
+#define pbescegps_lazy_quantified_test_task() RUN(pbescegps_lazy_quantified_test_task)
+
+TASK_IMPL_0(bool, pbescegps_lazy_quantified_test_task)
+{
+  const std::string text = R"pbes(pbes
+nu A(a: Bool, b: Bool) =
+  B(a, b) && (val(a) || A(!a, b))
+  && (exists c: Bool. (B(a, c) && B(a, !c)));
+mu B(a: Bool, d: Bool) = val(a && d);
+init A(false, true);
+)pbes";
+
+  auto run = [&text](pbescegps_options options, abstract_param_state& state)
+  {
+    pbes p = txt2pbes(text, false);
+    algorithms::normalize(p);
+    pbescegps_iterator iterator;
+    return iterator.run_cegps_algorithm(p, options, state);
+  };
+
+  // Check that the quantifier really adds an auxiliary parameter `c` to the
+  // post-SRF parameter lists, otherwise this test does not cover the intended
+  // situation.
+  {
+    pbes p = txt2pbes(text, false);
+    pbescegps_options options = default_options();
+    options.solve_symbolic_lazy = true;
+    const symbolic_reachability_options reach_options = lazy_symbolic_reachability_options(options);
+    const srf_pbes srf = detail::make_srf_pbes(p, reach_options);
+    bool found_quantified_parameter = false;
+    for (const srf_equation& equation: srf.equations())
+    {
+      for (const data::variable& parameter: equation.variable().parameters())
+      {
+        found_quantified_parameter = found_quantified_parameter || std::string(parameter.name()) == "c";
+      }
+    }
+    BOOST_CHECK(found_quantified_parameter);
+  }
+
+  abstract_param_state explicit_state;
+  BOOST_CHECK(!run(default_options(), explicit_state));
+
+  abstract_param_state lazy_state;
+  pbescegps_options lazy_options = default_options();
+  lazy_options.solve_symbolic_lazy = true;
+  BOOST_CHECK(!run(lazy_options, lazy_state));
+
+  for (const std::string& equation: {"A", "B"})
+  {
+    BOOST_TEST_CONTEXT("equation " << equation)
+    {
+      BOOST_CHECK(abstracted_names(explicit_state, equation) == abstracted_names(lazy_state, equation));
+    }
+  }
+  return true;
+}
+
+BOOST_AUTO_TEST_CASE(test_lazy_refinement_with_quantified_parameters)
+{
+  lace_start(1, 0);
+  sylvan::sylvan_set_limits(256 * 1024 * 1024, 1, 4);
+  sylvan::sylvan_init_package();
+  sylvan::sylvan_init_ldd();
+  sylvan::ldds::initialise();
+
+  pbescegps_lazy_quantified_test_task();
+
+  sylvan::sylvan_quit();
+  lace_stop();
+}
+
+// --solve-symbolic-args is tokenised like a shell, so quoted values keep their
+// spaces but lose the quotes, and backslashes escape the next character.
+BOOST_AUTO_TEST_CASE(test_tokenize_solve_symbolic_args)
+{
+  const std::vector<std::string> quoted = tokenize_solve_symbolic_args("--groups='0; 1' --reorder=\"0 1 2\"");
+  BOOST_REQUIRE_EQUAL(quoted.size(), 2);
+  BOOST_CHECK_EQUAL(quoted[0], "--groups=0; 1");
+  BOOST_CHECK_EQUAL(quoted[1], "--reorder=0 1 2");
+
+  const std::vector<std::string> escaped = tokenize_solve_symbolic_args("--groups=0\\ 1 --x=a\\ b");
+  BOOST_REQUIRE_EQUAL(escaped.size(), 2);
+  BOOST_CHECK_EQUAL(escaped[0], "--groups=0 1");
+  BOOST_CHECK_EQUAL(escaped[1], "--x=a b");
+
+  // Adjacent quoted and unquoted text form one token; empty quotes survive.
+  const std::vector<std::string> adjacent = tokenize_solve_symbolic_args(R"(--x=a'b c'"d" "")");
+  BOOST_REQUIRE_EQUAL(adjacent.size(), 2);
+  BOOST_CHECK_EQUAL(adjacent[0], "--x=ab cd");
+  BOOST_CHECK_EQUAL(adjacent[1], "");
+
+  // A backslash-escaped quote is literal, as in a shell.
+  const std::vector<std::string> literal = tokenize_solve_symbolic_args("--x=\\'a\\'");
+  BOOST_REQUIRE_EQUAL(literal.size(), 1);
+  BOOST_CHECK_EQUAL(literal[0], "--x='a'");
 }
 #endif

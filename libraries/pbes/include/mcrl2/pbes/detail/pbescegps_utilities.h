@@ -30,6 +30,7 @@
 #include "mcrl2/utilities/logger.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <functional>
@@ -109,12 +110,13 @@ inline std::istream& operator>>(std::istream& is, var_choice_strategy& strategy)
 struct pbescegps_options
 {
   data::rewrite_strategy rewrite_strategy = data::rewrite_strategy::jitty;
-  partial_solve_strategy optimization = partial_solve_strategy::no_optimisation;
+  partial_solve_strategy optimization = partial_solve_strategy::propagate_solved_equations_using_substitution;
   bool init_control_flow = false;
   bool solve_symbolic = false;
+  bool solve_symbolic_lazy = false; // solve and refine in-process, lazily querying the symbolic game
   bool stategraph = false;
   var_choice_strategy var_choice = var_choice_strategy::lhs;
-  std::string solve_symbolic_args = "";
+  std::string solve_symbolic_args = ""; // arguments for the symbolic solver
   std::size_t number_of_threads = 1;
   std::string initial_state_file = ""; // if non-empty, read the initial abstraction state from this file
   bool instantiate_infinite_quantifier_guards = false; // if true, do not abstract parameters that occur in the
@@ -122,7 +124,31 @@ struct pbescegps_options
                                                        // infinite quantifier
   bool rules_ideal = false; // if true, enforce the order-ideal invariant after each refinement step
   std::string ruling_file = ""; // if non-empty, write the ruling relation to this file as text
+  double minimum_ruling_strength = 0.0; // minimum percentage of changes that must be guarded by a ruler
+  bool use_solution_cache = true; // if false, never reuse a previously solved approximation with the same remaining
+                                  // parameters (pbesfindabs disables this so every set is solved independently)
 };
+
+inline std::ostream& operator<<(std::ostream& out, const pbescegps_options& options)
+{
+  out << "rewrite-strategy = " << options.rewrite_strategy << std::endl;
+  out << "optimization = " << static_cast<int>(options.optimization) << std::endl;
+  out << "init-cfp = " << std::boolalpha << options.init_control_flow << std::endl;
+  out << "solve-symbolic = " << std::boolalpha << options.solve_symbolic << std::endl;
+  out << "solve-symbolic-lazy = " << std::boolalpha << options.solve_symbolic_lazy << std::endl;
+  out << "stategraph = " << std::boolalpha << options.stategraph << std::endl;
+  out << "var-choice = " << options.var_choice << std::endl;
+  out << "solve-symbolic-args = " << options.solve_symbolic_args << std::endl;
+  out << "threads = " << options.number_of_threads << std::endl;
+  out << "initial-state = " << options.initial_state_file << std::endl;
+  out << "instantiate-infinite-quantifier-guards = " << std::boolalpha
+      << options.instantiate_infinite_quantifier_guards << std::endl;
+  out << "rules-ideal = " << std::boolalpha << options.rules_ideal << std::endl;
+  out << "ruling = " << options.ruling_file << std::endl;
+  out << "minimum-ruling-strength = " << options.minimum_ruling_strength << std::endl;
+  out << "use-solution-cache = " << std::boolalpha << options.use_solution_cache << std::endl;
+  return out;
+}
 
 // True when the ruling relation is needed: to prioritise parameters, enforce the
 // order-ideal invariant, or write it to a file.
@@ -424,7 +450,7 @@ inline std::optional<data::variable> choose_variable_by_rhs_order(const pbes_exp
   const std::set<data::variable>& essential_vars)
 {
   const std::vector<data::variable> vars = find_free_variables_in_order(formula, data::variable_list(), false);
-  mCRL2log(log::log_level_t::debug) << "vars: " << core::detail::print_list(vars);
+  mCRL2log(log::log_level_t::debug) << "vars: " << core::detail::print_list(vars) << std::endl;
   for (const data::variable& var: vars)
   {
     if (essential_vars.contains(var))
@@ -879,7 +905,8 @@ inline ruling_percentages_type compute_ruling_percentages(const ruling_statistic
 }
 
 // Keeps only the stronger direction of mutual pairs; ties broken by name.
-inline ruling_relation_type build_ruling_relation(const ruling_percentages_type& percentages)
+inline ruling_relation_type build_ruling_relation(const ruling_percentages_type& percentages,
+  const double minimum_ruling_strength = 0.0)
 {
   ruling_relation_type relation;
 
@@ -890,6 +917,11 @@ inline ruling_relation_type build_ruling_relation(const ruling_percentages_type&
     {
       for (const auto& [d_j, pct_j]: rulers_percentages)
       {
+        if (pct_j * 100.0 < minimum_ruling_strength)
+        {
+          continue;
+        }
+
         auto ruled_it = eq_percentages.find(d_j);
         if (ruled_it != eq_percentages.end())
         {
@@ -1136,13 +1168,20 @@ inline void save_ruling_relation(const ruling_relation_type& relation, const std
 // Mutual pairs are pruned to the stronger direction, cycles are broken, and
 // transitively implied edges are removed. Tree sizes are cached for the ruling
 // strategy.
-inline ruling_relation_type compute_ruling_relation(const pbes& p, const data::rewriter& datar)
+inline ruling_relation_type compute_ruling_relation(const pbes& p,
+  const data::rewriter& datar,
+  const double minimum_ruling_strength = 0.0)
 {
+  if (!std::isfinite(minimum_ruling_strength) || minimum_ruling_strength < 0.0 || minimum_ruling_strength > 100.0)
+  {
+    throw mcrl2::runtime_error("The minimum ruling strength must be between 0 and 100.");
+  }
+
   detail::ruling_statistics_type stats = detail::count_rulings(p, datar);
   detail::flip_frozen_rulers(stats);
   detail::log_ruling_statistics(stats);
   detail::ruling_percentages_type percentages = detail::compute_ruling_percentages(stats);
-  ruling_relation_type relation = detail::build_ruling_relation(percentages);
+  ruling_relation_type relation = detail::build_ruling_relation(percentages, minimum_ruling_strength);
   detail::break_ruling_cycles(p, percentages, relation);
   detail::remove_transitive_rulings(relation);
   relation.compute_tree_sizes();

@@ -623,6 +623,7 @@ available_experimental_tests = {
     'pbespor2'                                    : lambda name, settings: Pbespor2Test(name, settings)                                                ,
     'bessolve'                                    : lambda name, settings: BessolveTest(name, settings)                                                ,
     'pbeschain'                                   : lambda name, settings: PbeschainTest(name, settings)                                               ,
+    'pbescegps'                                   : lambda name, settings: PbescegpsTest(name, settings)                                              ,
     'pbesfixpointsolve'                           : lambda name, settings: PbesfixpointsolveTest(name, settings)                                       ,
     'pbespareqelm'                                : lambda name, settings: PbespareqelmTest(name, settings)
 }

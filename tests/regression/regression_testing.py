@@ -103,6 +103,27 @@ regression_tests = {
     'pfnf1'         : lambda name, settings: PbesrewrTest(name, [abspath('pfnf/1.txt')], 'pfnf', settings),
     }
 
+class PbescegpsChoicesTest(YmlTest):
+    # Compares the parameters that pbescegps un-abstracts in each refinement step, in order, with the
+    # reference sequence in pbescegps/<formula>.<var_choice>.choices. The variable choice strategy is
+    # passed to pbescegps (t10).
+    def __init__(self, name, inputfiles, formula, var_choice, settings):
+        with open(abspath('pbescegps/{}.{}.choices'.format(formula, var_choice))) as f:
+            expected = [line.rstrip('\n') for line in f if line.strip()]
+        settings = dict(settings)
+        settings['tools'] = {'t10': {'args': ['--var-choice={}'.format(var_choice)]}}
+        settings['result'] = "result = t9.value['solution'] is not None and t9.value['solution'] == t10.value['solution'] and t10.value['unabstracted'] == {}".format(expected)
+        super(PbescegpsChoicesTest, self).__init__(name, ymlfile('pbescegps-minisluice'), inputfiles, settings)
+
+# pbescegps must reach the verdict of pbessolve and the reference refinement sequence on the minisluice model,
+# for each variable choice strategy. pbescegps is an experimental tool, so these tests are only registered when
+# the experimental tests are enabled.
+pbescegps_tests = {
+    'pbescegps-minisluice-{}-{}'.format(_formula, _var_choice): (lambda name, settings, formula = _formula, var_choice = _var_choice: PbescegpsChoicesTest(name, [abspath('pbescegps/minisluice.mcrl2'), abspath('pbescegps/{}.mcf'.format(formula))], formula, var_choice, settings))
+    for _formula in ['redgreen', 'redgreenboth', 'truered', 'simple']
+    for _var_choice in ['rhs', 'ruling']
+}
+
 class PbessolvesymbolicEvidenceTest(YmlTest):
     # options are passed to the pbessolvesymbolic invocation (t3) of pbessolvesymbolic-evidence.yml
     def __init__(self, name, inputfiles, options, settings):
@@ -180,7 +201,7 @@ def print_names(tests):
         print(name)
 
 # Command line interface to run tests.
-def main(tests):
+def main(tests, experimental_tests=None):
     cmdline_parser = argparse.ArgumentParser()
     cmdline_parser.add_argument('-t', '--toolpath', dest='toolpath', help='The path where the mCRL2 tools are installed')
     cmdline_parser.add_argument('-v', '--verbose', dest='verbose', action='store_true', help='Display additional progress messages.')
@@ -193,6 +214,9 @@ def main(tests):
     cmdline_parser.add_argument('-i', '--python', dest='python', action='store', help='Sets the path to the Python interpreter that is used.')
 
     args = cmdline_parser.parse_args()
+    if args.experimental and experimental_tests:
+        tests.update(experimental_tests)
+
     if args.names:
         print_names(tests)
         return
@@ -230,5 +254,5 @@ if __name__ == '__main__':
     tests = regression_tests
     tests.update(pbessolve_tests)
     tests.update(alphabet_reduce_tests)
-    main(tests)
+    main(tests, pbescegps_tests)
     main(slow_regression_tests)
