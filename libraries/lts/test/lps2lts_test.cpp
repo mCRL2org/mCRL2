@@ -895,6 +895,13 @@ BOOST_AUTO_TEST_CASE(test_detect_action)
   BOOST_CHECK(detect_actions<false>(detect_actions_spec, {"c"}, {}) == std::vector<std::string>({"b|c(1)"}));
 }
 
+BOOST_AUTO_TEST_CASE(test_detect_action_tau)
+{
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {"tau"}, {}) == std::vector<std::string>({"tau"}));
+  BOOST_CHECK(
+    detect_actions<false>(detect_actions_spec, {"tau", "b"}, {}) == std::vector<std::string>({"b|c(1)", "tau"}));
+}
+
 // A multi-action is matched exactly, including its data parameters.
 BOOST_AUTO_TEST_CASE(test_detect_multiaction)
 {
