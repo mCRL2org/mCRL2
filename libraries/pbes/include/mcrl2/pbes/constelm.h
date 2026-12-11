@@ -679,20 +679,6 @@ class pbes_constelm_algorithm
             }
             deleted_constraints.clear();
 
-            // if (vars_deleted.empty())
-            // {
-            //   break;
-            // }
-
-            mCRL2log(log::log_level_t::debug) << "vars_deleted " << core::detail::print_set(vars_deleted) << std::endl;
-            mCRL2log(log::log_level_t::debug) << "m_qvars(1): ";
-            for (const auto& qv: m_qvars)
-            {
-              mCRL2log(log::log_level_t::debug) << qv.to_string();
-            }
-            mCRL2log(log::log_level_t::debug) << std::endl;
-
-
             auto del_i = std::find_if(m_qvars.rbegin(), m_qvars.rend(), [&](const detail::quantified_variable_set& qv)
             {
               return std::ranges::any_of(qv.variables(), [&](const data::variable& v)
@@ -714,14 +700,6 @@ class pbes_constelm_algorithm
               }
               m_qvars.erase(m_qvars.begin(), del_i.base());
             }
-
-
-            mCRL2log(log::log_level_t::debug) << "m_qvars(2): ";
-            for (const auto& qv: m_qvars)
-            {
-              mCRL2log(log::log_level_t::debug) << qv.to_string();
-            }
-            mCRL2log(log::log_level_t::debug) << std::endl;
 
             for (const data::variable& par: m_variable.parameters())
             {
