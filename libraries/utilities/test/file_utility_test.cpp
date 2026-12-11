@@ -25,3 +25,12 @@ BOOST_AUTO_TEST_CASE(test_has_extension)
   BOOST_CHECK(!has_extension("a.pbes.bes","pbes"));  // Ticket #1374.
   BOOST_CHECK(!has_extension("a.besp","bes"));       // Mistake in previous code (until appr. revision 14827).
 }
+
+BOOST_AUTO_TEST_CASE(test_sanitize_file_name)
+{
+  using utilities::sanitize_file_name;
+  BOOST_CHECK_EQUAL(sanitize_file_name("a(1)"), "a(1)");
+  BOOST_CHECK_EQUAL(sanitize_file_name("b|c(1, true)"), "b_c(1,_true)");
+  BOOST_CHECK_EQUAL(sanitize_file_name("r(1/2)"), "r(1_2)");
+  BOOST_CHECK_EQUAL(sanitize_file_name("..\\x:y*z?"), ".._x_y_z_");
+}

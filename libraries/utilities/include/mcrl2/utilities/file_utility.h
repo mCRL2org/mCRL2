@@ -14,7 +14,9 @@
 
 #include "mcrl2/utilities/exception.h"
 #include "mcrl2/utilities/logger.h"
+#include <cctype>
 #include <fstream>
+#include <string>
 
 namespace mcrl2::utilities
 {
@@ -42,6 +44,22 @@ inline std::string file_extension(const std::string& filename)
     return "";
   }
   return filename.substr(pos + 1);
+}
+
+/// \brief Returns s in which every character that cannot be used safely in a file name is replaced by an
+///        underscore. Only letters, digits and the characters ( ) , - . _ are kept, so that the result can be
+///        used in a file name on Linux, macOS and Windows, and contains no directory separators.
+inline std::string sanitize_file_name(std::string s)
+{
+  static const std::string allowed_characters = "(),-._";
+  for (char& c: s)
+  {
+    if (!std::isalnum(static_cast<unsigned char>(c)) && allowed_characters.find(c) == std::string::npos)
+    {
+      c = '_';
+    }
+  }
+  return s;
 }
 
 class file_format
