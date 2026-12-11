@@ -1,0 +1,7 @@
+act a: Nat;
+    b;
+    c: Nat;
+proc P(n: Nat) =
+    (n < 3) -> a(n) . P(n + 1)
+  + (n == 1) -> b|c(n) . P(n);
+init P(0);
