@@ -143,6 +143,7 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
 #endif
     }
 
+    // Parses the multi-actions of --multiaction.
     void parse_multiactions(const data::data_specification& dataspec, const process::action_label_list& action_labels)
     {
       for (const std::string& s: multiaction_strings)
@@ -157,41 +158,34 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
         }
         mCRL2log(log::log_level_t::verbose) << "Checking for action \"" << s << "\"\n";
       }
-      if (!options.action_names_to_detect.empty())
+    }
+
+    // Returns true if name is tau or the name of one of the action labels.
+    static bool is_declared(const core::identifier_string& name, const process::action_label_list& action_labels)
+    {
+      return std::string(name) == "tau"
+             || std::any_of(action_labels.begin(),
+               action_labels.end(),
+               [&](const process::action_label& label) { return label.name() == name; });
+    }
+
+    // Checks that the names of --tau and --action are declared.
+    void check_actions(const process::action_label_list& action_labels) const
+    {
+      for (const core::identifier_string& name: options.actions_internal_for_divergencies)
       {
-        for (const mcrl2::core::identifier_string& ta: options.action_names_to_detect)
+        if (!is_declared(name, action_labels))
         {
-          bool found = (std::string(ta) == "tau");
-          for(const process::action_label& al: action_labels)
-          {
-            if (al.name() == ta)
-            {
-              found = true;
-              break;
-            }
-          }
-          if (!found)
-          {
-            throw mcrl2::runtime_error(std::string("Action label ") + core::pp(ta) + " is not declared.");
-          }
-          else
-          {
-            mCRL2log(log::log_level_t::verbose) << "Checking for action " << ta << "\n";
-          }
+          throw mcrl2::runtime_error("Action label " + core::pp(name) + " is not declared.");
         }
       }
-      for (const mcrl2::core::identifier_string& ta: options.actions_internal_for_divergencies)
+      for (const core::identifier_string& name: options.action_names_to_detect)
       {
-        mcrl2::process::action_label_list::iterator it = action_labels.begin();
-        bool found = (std::string(ta) == "tau");
-        while (!found && it != action_labels.end())
+        if (!is_declared(name, action_labels))
         {
-          found = (it++->name() == ta);
+          throw mcrl2::runtime_error("Action label " + core::pp(name) + " is not declared.");
         }
-        if (!found)
-        {
-          throw mcrl2::runtime_error(std::string("Action label ") + core::pp(ta) + " is not declared.");
-        }
+        mCRL2log(log::log_level_t::verbose) << "Checking for action " << name << "\n";
       }
     }
 
@@ -395,10 +389,8 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
       options.trace_prefix = input_filename();
       lps::stochastic_specification stochastic_lpsspec;
       lps::load_lps(stochastic_lpsspec, input_filename());
-      if (!multiaction_strings.empty())
-      {
-        parse_multiactions(stochastic_lpsspec.data(), stochastic_lpsspec.action_labels());
-      }
+      parse_multiactions(stochastic_lpsspec.data(), stochastic_lpsspec.action_labels());
+      check_actions(stochastic_lpsspec.action_labels());
       bool is_timed = stochastic_lpsspec.process().has_time();
       bool result = true;
 
