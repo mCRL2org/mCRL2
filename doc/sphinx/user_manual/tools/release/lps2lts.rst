@@ -28,10 +28,25 @@ The labelled transition systems can be inspected using graphical tools like :ref
 transition systems can be reduced modulo behavioural equivalences. Other tools allow to compare
 labelled transition systems :ref:`tool-ltsconvert`, verify modal formulas :ref:`tool-lts2pbes`, etc.
 
-There are options to search for particular action labels, multi-actions with data, deadlocks and livelocks.
-The --trace option instructs the tool to save (a limited number) of traces to such states. Only one trace
-per state is saved. If the trace count is reached lps2lts stops. As a typical example, searching for an
-error action, saving one state and stop, can be done as follows::
+There are options to search for particular action labels (--action), multi-actions with data (--multiaction),
+deadlocks, nondeterminism and livelocks. The option --action reports every transition with an action with one of
+the given names, whatever its data parameters. The option --multiaction only reports transitions labelled with
+exactly one of the given multi-actions, including the data parameters but ignoring time; for instance
+--multiaction='error(1)' reports error(1) but not error(2) or error(1)|b. The name tau can be used with --action to
+report internal transitions.
+
+The option --divergence reports states with a loop of internal transitions. With --tau=NAMES, the actions with these
+names also count as internal: they are left out of a multi-action, and a multi-action that consists of such actions
+only counts as tau. The same hiding then applies to --action and --multiaction. For instance, with --divergence
+--tau=b, the option --multiaction='error(1)' also reports error(1)|b, and --action=tau also reports b. The reported
+transitions and the traces show the original multi-actions. An action that is hidden in this way cannot be searched
+for with --action or --multiaction.
+
+The --trace option instructs the tool to save (a limited number of) traces to the states that are reported.
+The limit applies to each check separately, where --action and --multiaction count as one check, and lps2lts
+stops as soon as one check reaches it. So with --deadlock --action=error --trace=1, lps2lts stops at the first
+deadlock or error action, whichever comes first, and may already have saved a trace for the other one.
+As a typical example, searching for an error action, saving one trace and stopping, can be done as follows::
 
   lps2lts --verbose --action=error --trace=1 infile.lps
 

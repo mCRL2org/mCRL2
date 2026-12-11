@@ -37,7 +37,7 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
   lps::explorer_options options{};
   lts::lts_type output_format = lts::lts_type::lts_none;
   lps::abortable* current_explorer = nullptr;
-  std::set<std::string> trace_multiaction_strings;
+  std::set<std::string> multiaction_strings;
 
 #ifdef MCRL2_USE_CONTROL_FLOW
   pbes_system::pbesstategraph_options stategraph_options{};
@@ -81,29 +81,35 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
                    "The algorithm to detect divergences is linear for every state, "
                    "so state space exploration becomes quadratic with this option enabled."
                    "The flag --trace can be used to generate traces to these divergences.", 'F');
-      desc.add_option("action", utilities::make_mandatory_argument("NAMES"),
-                   "report actions in the transition system that occur in the "
-                   "comma-separated list of action names NAMES. The flag --trace can be used to generate traces to these actions.",
-                   'a');
-      desc.add_option("multiaction", utilities::make_mandatory_argument("NAMES"),
-                 "report occurrences of multi-actions in the transition system that occur in "
-                 "the comma-separated list of actions NAMES. Works like --action, except that multi-actions "
-                 "are matched exactly, including data parameters. The flag --trace can be used to generate traces "
-                 "to these multi-actions.", 'm');
+      desc.add_option("action",
+        utilities::make_mandatory_argument("NAMES"),
+        "report actions in the transition system that occur in the "
+        "comma-separated list of action names NAMES; the name tau reports internal transitions. "
+        "The flag --trace can be used to generate traces to these actions.",
+        'a');
+      desc.add_option("multiaction",
+        utilities::make_mandatory_argument("MULTIACTIONS"),
+        "report transitions labelled with one of the multi-actions in the comma-separated list "
+        "MULTIACTIONS, e.g. 'a(1),b|c(true)'. Works like --action, except that multi-actions "
+        "are matched exactly, including data parameters but ignoring time. The flag --trace can be used "
+        "to generate traces to these multi-actions.",
+        'm');
       desc.add_hidden_option("error-trace",
                  "if an error occurs during exploration, save a trace to the state that could "
                  "not be explored.");
-      desc.add_option("trace", utilities::make_optional_argument("NUM", std::to_string(std::numeric_limits<std::size_t>::max())),
-                 "write a trace to states that are reported using one of the flags "
-                 "--action, --deadlock, --divergence, --multiaction or --nondeterminism. "
-                 "After NUM traces have been written state space generation stops. If NUM is not supplied"
-                 " the number of traces is not limited. "
-                 "For each trace a unique file with extension .trc (trace) "
-                 "will be created containing a shortest trace starting from the initial state. "
-                 "The traces can be pretty printed and converted to other formats using tracepp. "
-                 "If the maximum amount of traces has been reached, state space generation is aborted. "
-                 "There is no guarantee that the traces are fully contained in the partial state space."
-                 , 't');
+      desc.add_option("trace",
+        utilities::make_optional_argument("NUM", std::to_string(std::numeric_limits<std::size_t>::max())),
+        "write a trace to states that are reported using one of the flags "
+        "--action, --deadlock, --divergence, --multiaction or --nondeterminism. "
+        "Each of these checks writes at most NUM traces; --action and --multiaction count as one check. "
+        "State space generation stops as soon as one check has written NUM traces, so with several "
+        "checks more than NUM traces can be written in total. If NUM is not supplied"
+        " the number of traces is not limited. "
+        "For each trace a unique file with extension .trc (trace) "
+        "will be created containing a shortest trace starting from the initial state. "
+        "The traces can be pretty printed and converted to other formats using tracepp. "
+        "There is no guarantee that the traces are fully contained in the partial state space.",
+        't');
       desc.add_option("max", utilities::make_mandatory_argument("NUM"), "explore at most NUM states", 'l');
       desc.add_option("confluence", utilities::make_optional_argument("NAME", "ctau"),
                  "apply prioritization of transitions with the action label NAME (default 'ctau'). "
@@ -112,9 +118,14 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
                  "state space is branching bisimilar to the state space of the lps. The generation "
                  "algorithm that is used does not require the linear process to be tau convergent. ", 'c');
       desc.add_option("out", utilities::make_mandatory_argument("FORMAT"), "save the output in the specified FORMAT. ", 'o');
-      desc.add_option("tau", utilities::make_mandatory_argument("NAMES"),
-                 "consider actions that occur in the comma-separated list of action names "
-                 "NAMES to be internal. This setting only affects the option --divergence.");
+      desc.add_option("tau",
+        utilities::make_mandatory_argument("NAMES"),
+        "consider actions that occur in the comma-separated list of action names "
+        "NAMES to be internal when checking for divergences; requires --divergence. "
+        "These actions are then also hidden for --action and --multiaction: they are left out "
+        "of a multi-action before it is checked, and a multi-action that consists of such "
+        "actions only counts as tau. Reported transitions and traces show the original "
+        "multi-actions. The actions to detect must not be hidden.");
       desc.add_option("strategy", utilities::make_enum_argument<lps::exploration_strategy>("NAME")
                    .add_value_short(lps::exploration_strategy::es_breadth, "b", true)
                    .add_value_short(lps::exploration_strategy::es_depth, "d")
@@ -143,13 +154,14 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
 #endif
     }
 
-    void parse_trace_multiactions(const data::data_specification& dataspec, const process::action_label_list& action_labels)
+    // Parses the multi-actions of --multiaction.
+    void parse_multiactions(const data::data_specification& dataspec, const process::action_label_list& action_labels)
     {
-      for (const std::string& s: trace_multiaction_strings)
+      for (const std::string& s: multiaction_strings)
       {
         try
         {
-          options.trace_multiactions.insert(mcrl2::lps::parse_multi_action(s, action_labels, dataspec));
+          options.multiactions_to_detect.insert(mcrl2::lps::parse_multi_action(s, action_labels, dataspec));
         }
         catch (mcrl2::runtime_error& e)
         {
@@ -157,40 +169,55 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
         }
         mCRL2log(log::log_level_t::verbose) << "Checking for action \"" << s << "\"\n";
       }
-      if (options.detect_action)
+    }
+
+    // Returns true if name is tau or the name of one of the action labels.
+    static bool is_declared(const core::identifier_string& name, const process::action_label_list& action_labels)
+    {
+      return std::string(name) == "tau"
+             || std::any_of(action_labels.begin(),
+               action_labels.end(),
+               [&](const process::action_label& label) { return label.name() == name; });
+    }
+
+    // Checks that the names of --tau and --action are declared, and that the actions of --action and
+    // --multiaction are not hidden by --tau, as a hidden action can never be detected.
+    void check_actions(const process::action_label_list& action_labels) const
+    {
+      using utilities::detail::contains;
+      for (const core::identifier_string& name: options.actions_internal_for_divergencies)
       {
-        for (const mcrl2::core::identifier_string& ta: options.trace_actions)
+        if (std::string(name) == "tau")
         {
-          bool found = (std::string(ta) == "tau");
-          for(const process::action_label& al: action_labels)
-          {
-            if (al.name() == ta)
-            {
-              found = true;
-              break;
-            }
-          }
-          if (!found)
-          {
-            throw mcrl2::runtime_error(std::string("Action label ") + core::pp(ta) + " is not declared.");
-          }
-          else
-          {
-            mCRL2log(log::log_level_t::verbose) << "Checking for action " << ta << "\n";
-          }
+          throw mcrl2::runtime_error("Action tau cannot be given to --tau, because it is always hidden.");
+        }
+        if (!is_declared(name, action_labels))
+        {
+          throw mcrl2::runtime_error("Action label " + core::pp(name) + " is not declared.");
         }
       }
-      for (const mcrl2::core::identifier_string& ta: options.actions_internal_for_divergencies)
+      for (const core::identifier_string& name: options.action_names_to_detect)
       {
-        mcrl2::process::action_label_list::iterator it = action_labels.begin();
-        bool found = (std::string(ta) == "tau");
-        while (!found && it != action_labels.end())
+        if (!is_declared(name, action_labels))
         {
-          found = (it++->name() == ta);
+          throw mcrl2::runtime_error("Action label " + core::pp(name) + " is not declared.");
         }
-        if (!found)
+        if (contains(options.actions_internal_for_divergencies, name))
         {
-          throw mcrl2::runtime_error(std::string("Action label ") + core::pp(ta) + " is not declared.");
+          throw mcrl2::runtime_error(
+            "Action " + core::pp(name) + " cannot be detected, because it is hidden by --tau.");
+        }
+        mCRL2log(log::log_level_t::verbose) << "Checking for action " << name << "\n";
+      }
+      for (const lps::multi_action& a: options.multiactions_to_detect)
+      {
+        for (const process::action& a_i: a.actions())
+        {
+          if (contains(options.actions_internal_for_divergencies, a_i.label().name()))
+          {
+            throw mcrl2::runtime_error("Multi-action " + lps::pp(a) + " cannot be detected, because "
+                                       + core::pp(a_i.label().name()) + " is hidden by --tau.");
+          }
         }
       }
     }
@@ -255,17 +282,16 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
 
       if (parser.has_option("action"))
       {
-        options.detect_action = true;
         for (const std::string& s: utilities::split_actions(parser.option_argument("action")))
         {
-          options.trace_actions.insert(core::identifier_string(s));
+          options.action_names_to_detect.insert(core::identifier_string(s));
         }
       }
 
       if (parser.has_option("multiaction"))
       {
         std::list<std::string> actions = utilities::split_actions(parser.option_argument("multiaction"));
-        trace_multiaction_strings.insert(actions.begin(), actions.end());
+        multiaction_strings.insert(actions.begin(), actions.end());
       }
 
       if (parser.has_option("trace"))
@@ -336,9 +362,9 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
          }
       }
 
-      options.rewrite_actions = output_format!=lts::lts_type::lts_none ||
-                                options.save_error_trace ||
-                                options.generate_traces;
+      options.rewrite_actions = output_format != lts::lts_type::lts_none || options.save_error_trace
+                                || options.generate_traces || !options.action_names_to_detect.empty()
+                                || !multiaction_strings.empty();
 
       if (parser.has_option("project") && (parser.has_option("cached") || parser.has_option("global-cache")))
       {
@@ -373,7 +399,10 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
 #endif
                              )
     {
-      data::rewriter rewr = lps::construct_rewriter(lpsspec, options.rewrite_strategy, options.remove_unused_rewrite_rules);
+      data::rewriter rewr = lps::construct_rewriter(lpsspec,
+        options.rewrite_strategy,
+        options.remove_unused_rewrite_rules,
+        lps::find_function_symbols(options.multiactions_to_detect));
       lps::explorer<Stochastic, Timed, Specification> explorer(lpsspec,
                                                                options,
                                                                rewr
@@ -396,10 +425,8 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
       options.trace_prefix = input_filename();
       lps::stochastic_specification stochastic_lpsspec;
       lps::load_lps(stochastic_lpsspec, input_filename());
-      if (!trace_multiaction_strings.empty())
-      {
-        parse_trace_multiactions(stochastic_lpsspec.data(), stochastic_lpsspec.action_labels());
-      }
+      parse_multiactions(stochastic_lpsspec.data(), stochastic_lpsspec.action_labels());
+      check_actions(stochastic_lpsspec.action_labels());
       bool is_timed = stochastic_lpsspec.process().has_time();
       bool result = true;
 

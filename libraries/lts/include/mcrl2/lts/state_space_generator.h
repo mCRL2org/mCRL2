@@ -13,10 +13,14 @@
 #define MCRL2_LTS_STATE_SPACE_GENERATOR_H
 
 #include "mcrl2/lps/explorer.h"
+#include "mcrl2/lps/rewrite.h"
 #include "mcrl2/lts/trace.h"
+#include "mcrl2/utilities/file_utility.h"
 
+#include <algorithm>
 #include <atomic>
 #include <forward_list>
+#include <iterator>
 #include <vector>
 
 namespace mcrl2::lts 
@@ -89,6 +93,7 @@ class trace_constructor
   protected:
     Explorer& m_explorer;
     std::map<lps::state, lps::state> m_backpointers;
+    std::map<lps::state, lps::multi_action> m_actions; // the actions of the edges added with an action
 
     // Finds a transition s0 --a--> s1, and returns a.
     lps::multi_action find_action(const lps::state& s0, 
@@ -140,7 +145,8 @@ class trace_constructor
         }
         const lps::state& s0 = i->second;
         states.push_front(s0);
-        actions.push_front(find_action(s0, s1));
+        auto j = m_actions.find(s1);
+        actions.push_front(j == m_actions.end() ? find_action(s0, s1) : j->second);
       }
 
       class trace tr;
@@ -159,9 +165,17 @@ class trace_constructor
       m_backpointers[s1] = s0;
     }
 
+    // Adds a back pointer for the given edge, and the action of the edge.
+    void add_edge(const lps::state& s0, const lps::multi_action& a, const lps::state& s1)
+    {
+      m_backpointers[s1] = s0;
+      m_actions[s1] = a;
+    }
+
     void clear()
     {
       m_backpointers.clear();
+      m_actions.clear();
     }
 
     // Providing access to the explorer should perhaps be avoided.
@@ -175,25 +189,60 @@ template <typename Explorer>
 class action_detector
 {
   protected:
-    const std::set<core::identifier_string>& trace_actions;
-    const std::set<lps::multi_action>& trace_multiactions;
+    const std::set<core::identifier_string>& m_action_names;
+    std::set<lps::multi_action> m_multiactions; // without their time, which is not matched
+    const std::set<core::identifier_string>& m_hidden_action_names;
     trace_constructor<Explorer>& m_trace_constructor;
     const std::string& filename_prefix;
     std::vector<bool> summand_matches;
     std::size_t m_trace_count = 0;
     std::size_t m_max_trace_count;
 
+    static const core::identifier_string& tau_name()
+    {
+      static const core::identifier_string tau("tau");
+      return tau;
+    }
+
+    bool is_hidden(const process::action& a) const
+    {
+      return utilities::detail::contains(m_hidden_action_names, a.label().name());
+    }
+
+    // Returns a without its time and without its hidden actions.
+    lps::multi_action visible_untimed(const lps::multi_action& a) const
+    {
+      if (m_hidden_action_names.empty())
+      {
+        return a.has_time() ? lps::multi_action(a.actions()) : a;
+      }
+      std::vector<process::action> visible;
+      std::copy_if(a.actions().begin(),
+        a.actions().end(),
+        std::back_inserter(visible),
+        [&](const process::action& a_i) { return !is_hidden(a_i); });
+      return lps::multi_action(process::action_list(visible.begin(), visible.end()));
+    }
+
+    // Returns true if the multi-action of the summand, after hiding, contains an action with one of the
+    // names, or is tau and tau is one of the names.
     bool match_action(const lps::action_summand& summand) const
     {
       using utilities::detail::contains;
+      bool all_hidden = true;
       for (const process::action& a: summand.multi_action().actions())
       {
-        if (contains(trace_actions, a.label().name()))
+        if (is_hidden(a))
+        {
+          continue;
+        }
+        if (contains(m_action_names, a.label().name()))
         {
           return true;
         }
+        all_hidden = false;
       }
-      return false;
+      return all_hidden && contains(m_action_names, tau_name());
     }
 
     bool match_summand(std::size_t i) const
@@ -201,42 +250,58 @@ class action_detector
       return summand_matches[i];
     }
 
+    bool match_multiaction(const lps::multi_action& a) const
+    {
+      return !m_multiactions.empty() && utilities::detail::contains(m_multiactions, visible_untimed(a));
+    }
+
     std::string create_filename(const lps::multi_action& a)
     {
       using utilities::detail::contains;
-      std::string filename = filename_prefix + "_act_" + std::to_string(m_trace_count++);
-      if (utilities::detail::contains(trace_multiactions, a))
+      std::string suffix;
+      const lps::multi_action visible = visible_untimed(a);
+      if (contains(m_multiactions, visible))
       {
-        filename += "_" + lps::pp(a);
+        suffix += "_" + lps::pp(visible);
       }
-      for (const process::action& a_i: a.actions())
+      for (const process::action& a_i: visible.actions())
       {
-        if (utilities::detail::contains(trace_actions, a_i.label().name()))
+        if (contains(m_action_names, a_i.label().name()))
         {
-          filename += "_" + core::pp(a_i.label().name());
+          suffix += "_" + core::pp(a_i.label().name());
         }
       }
-      filename = filename + ".trc";
-      return filename;
+      if (visible.actions().empty() && contains(m_action_names, tau_name()))
+      {
+        suffix += "_" + core::pp(tau_name());
+      }
+      return filename_prefix + "_act_" + std::to_string(m_trace_count++) + utilities::sanitize_file_name(suffix)
+             + ".trc";
     }
 
   public:
-    template <typename Specification>
-    action_detector(
-      const Specification& lpsspec,
+    // Reports the transitions whose multi-action, after hiding the actions with a hidden name, contains an action
+    // with one of the action names (where the name tau matches a multi-action without actions), or is one of
+    // the multi-actions, after rewriting them with rewr. Time is ignored.
+    template<typename Specification>
+    action_detector(const Specification& lpsspec,
+      const data::rewriter& rewr,
       trace_constructor<Explorer>& trace_constructor_,
-      const std::set<core::identifier_string>& trace_actions_,
-      const std::set<lps::multi_action>& trace_multiactions_,
+      const std::set<core::identifier_string>& action_names,
+      const std::set<lps::multi_action>& multiactions,
+      const std::set<core::identifier_string>& hidden_action_names,
       const std::string& filename_prefix_,
-      std::size_t max_trace_count
-    )
-      : trace_actions(trace_actions_),
-        trace_multiactions(trace_multiactions_),
+      std::size_t max_trace_count)
+      : m_action_names(action_names),
+        m_hidden_action_names(hidden_action_names),
         m_trace_constructor(trace_constructor_),
         filename_prefix(filename_prefix_),
         m_max_trace_count(max_trace_count)
     {
-      using utilities::detail::contains;
+      for (const lps::multi_action& a: multiactions)
+      {
+        m_multiactions.insert(lps::rewrite(lps::multi_action(a.actions()), rewr));
+      }
       const auto& summands = lpsspec.process().action_summands();
       summand_matches.reserve(summands.size());
       for (const auto& summand: summands)
@@ -245,10 +310,14 @@ class action_detector
       }
     }
 
+    bool is_enabled() const
+    {
+      return !m_action_names.empty() || !m_multiactions.empty();
+    }
+
     bool detect_action(const lps::state& s0, std::size_t s0_index, const lps::multi_action& a, const lps::state& s1, std::size_t summand_index)
     {
-      using utilities::detail::contains;
-      if (!match_summand(summand_index))
+      if (!match_summand(summand_index) && !match_multiaction(a))
       {
         return false;
       }
@@ -458,6 +527,13 @@ class divergence_detector
       std::unordered_set<lps::state> discovered;
       data::data_expression_list process_parameter_undo = explorer.process_parameter_values();
 
+      // The tree edges of the search lead from s to the loop. Their actions are recorded, because there may be
+      // other transitions between the same states.
+      auto record_tree_edge = [&](const lps::state& s0, const lps::multi_action& a, const state_type& s1)
+      {
+        m_local_trace_constructor.add_edge(s0, a, first_state(s1));
+      };
+
       if (dfs_recursive)
       {
         std::unordered_set<lps::state> gray;
@@ -469,7 +545,7 @@ class divergence_detector
           m_confluent_summands,
           utilities::skip(), // discover_state
           utilities::skip(), // examine_transition
-          utilities::skip(), // tree_edge
+          record_tree_edge,
 
           // back_edge
           [&](const lps::state& s0, const lps::multi_action& a, const state_type& s1) {
@@ -505,7 +581,7 @@ class divergence_detector
           m_confluent_summands,
           utilities::skip(), // discover_state
           utilities::skip(), // examine_transition
-          utilities::skip(), // tree_edge
+          record_tree_edge,
 
           // back_edge
           [&](const lps::state& s0, const lps::multi_action& a, const state_type& s1) {
@@ -722,7 +798,14 @@ struct state_space_generator
     : options(options_),
       explorer(explorer_),
       m_trace_constructor(explorer),
-      m_action_detector(lpsspec, m_trace_constructor, options.trace_actions, options.trace_multiactions, options.trace_prefix, options.max_traces),
+      m_action_detector(lpsspec,
+        explorer.get_rewriter(),
+        m_trace_constructor,
+        options.action_names_to_detect,
+        options.multiactions_to_detect,
+        options.actions_internal_for_divergencies,
+        options.trace_prefix,
+        options.max_traces),
       m_deadlock_detector(m_trace_constructor, options.trace_prefix, options.max_traces),
       m_nondeterminism_detector(m_trace_constructor, options.trace_prefix, options.number_of_threads, options.max_traces),
       m_progress_monitor(options.search_strategy, options.number_of_threads, options.suppress_progress_messages)
@@ -806,7 +889,7 @@ struct state_space_generator
           }
           assert(thread_index<has_outgoing_transitions.size());
           has_outgoing_transitions[thread_index].m_bool = true;
-          if (options.detect_action)
+          if (m_action_detector.is_enabled())
           {
             m_action_detector.detect_action(s0, s0_index, a, first_state(s1), summand_index);
           }
