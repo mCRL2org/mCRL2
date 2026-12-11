@@ -1,4 +1,4 @@
-// Author(s): Jan Friso Groote
+// Author(s): Jan Friso Groote, Jeroen Keiren
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -138,6 +138,14 @@ inline std::size_t times_with_carry_word(const std::size_t n1, const std::size_t
 std::size_t times_overflow_word(std::size_t n1, std::size_t n2);
 
 std::size_t times_with_carry_overflow_word(std::size_t n1, std::size_t n2, std::size_t n3);
+
+/// \brief One step of multiplication in bijective base 2^64: the low word of (w+1)*v + c - 1, where the
+///        subtraction is truncated at 0. For v >= 1, (w+1)*v + c = times_bij_overflow_word(w,v,c)*2^64 +
+///        times_bij_word(w,v,c) + 1.
+std::size_t times_bij_word(std::size_t w, std::size_t v, std::size_t c);
+
+/// \brief The high word of (w+1)*v + c - 1, where the subtraction is truncated at 0. See times_bij_word.
+std::size_t times_bij_overflow_word(std::size_t w, std::size_t v, std::size_t c);
 
 /// Performs minus modulo the largest std::size_t.
 inline std::size_t minus_word(const std::size_t n1, const std::size_t n2)
@@ -443,6 +451,32 @@ inline void times_with_carry_overflow_word_manual_implementation(data_expression
                               atermpp::down_cast<machine_number>(e1).value(),
                               atermpp::down_cast<machine_number>(e2).value(),
                               atermpp::down_cast<machine_number>(e3).value()));
+}
+
+/// \brief The low word of (e1+1)*e2 + e3 - 1, truncated at 0: one step of multiplication in bijective base.
+inline void times_bij_word_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2,
+  const data_expression& e3)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2) && is_machine_number(e3));
+  make_machine_number(result,
+    detail::times_bij_word(atermpp::down_cast<machine_number>(e1).value(),
+      atermpp::down_cast<machine_number>(e2).value(),
+      atermpp::down_cast<machine_number>(e3).value()));
+}
+
+/// \brief The high word of (e1+1)*e2 + e3 - 1, truncated at 0: one step of multiplication in bijective base.
+inline void times_bij_overflow_word_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2,
+  const data_expression& e3)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2) && is_machine_number(e3));
+  make_machine_number(result,
+    detail::times_bij_overflow_word(atermpp::down_cast<machine_number>(e1).value(),
+      atermpp::down_cast<machine_number>(e2).value(),
+      atermpp::down_cast<machine_number>(e3).value()));
 }
 
 /// \brief The result of subtracting two words modulo the maximal representable machine word plus 1.

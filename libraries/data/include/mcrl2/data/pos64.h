@@ -186,130 +186,130 @@ namespace mcrl2::data::sort_pos
         return result;
       }
 
-      /// \brief Generate identifier \@most_significant_digit.
-      /// \return Identifier \@most_significant_digit.
+      /// \brief Generate identifier \@most_significant_digit_pos.
+      /// \return Identifier \@most_significant_digit_pos.
       inline
-      const core::identifier_string& most_significant_digit_name()
+      const core::identifier_string& most_significant_digit_pos_name()
       {
-        static core::identifier_string most_significant_digit_name = core::identifier_string("@most_significant_digit");
-        return most_significant_digit_name;
+        static core::identifier_string most_significant_digit_pos_name = core::identifier_string("@most_significant_digit_pos");
+        return most_significant_digit_pos_name;
       }
 
-      /// \brief Constructor for function symbol \@most_significant_digit.
+      /// \brief Constructor for function symbol \@most_significant_digit_pos.
       
-      /// \return Function symbol most_significant_digit.
+      /// \return Function symbol most_significant_digit_pos.
       inline
-      const function_symbol& most_significant_digit()
+      const function_symbol& most_significant_digit_pos()
       {
-        static function_symbol most_significant_digit(most_significant_digit_name(), make_function_sort_(sort_machine_word::machine_word(), pos()));
-        return most_significant_digit;
+        static function_symbol most_significant_digit_pos(most_significant_digit_pos_name(), make_function_sort_(sort_machine_word::machine_word(), pos()));
+        return most_significant_digit_pos;
       }
 
-      /// \brief Recogniser for function \@most_significant_digit.
+      /// \brief Recogniser for function \@most_significant_digit_pos.
       /// \param e A data expression.
-      /// \return true iff e is the function symbol matching \@most_significant_digit.
+      /// \return true iff e is the function symbol matching \@most_significant_digit_pos.
       inline
-      bool is_most_significant_digit_function_symbol(const atermpp::aterm& e)
+      bool is_most_significant_digit_pos_function_symbol(const atermpp::aterm& e)
       {
         if (is_function_symbol(e))
         {
-          return atermpp::down_cast<function_symbol>(e) == most_significant_digit();
+          return atermpp::down_cast<function_symbol>(e) == most_significant_digit_pos();
         }
         return false;
       }
 
-      /// \brief Application of function symbol \@most_significant_digit.
+      /// \brief Application of function symbol \@most_significant_digit_pos.
       
       /// \param[in] arg0 A data expression.
-      /// \return Application of \@most_significant_digit to a number of arguments.
+      /// \return Application of \@most_significant_digit_pos to a number of arguments.
       inline
-      application most_significant_digit(const data_expression& arg0)
+      application most_significant_digit_pos(const data_expression& arg0)
       {
-        return sort_pos::most_significant_digit()(arg0);
+        return sort_pos::most_significant_digit_pos()(arg0);
       }
 
-      /// \brief Make an application of function symbol \@most_significant_digit.
-      /// \param[out] result The data expression where the \@most_significant_digit expression is put.
+      /// \brief Make an application of function symbol \@most_significant_digit_pos.
+      /// \param[out] result The data expression where the \@most_significant_digit_pos expression is put.
       
       /// \param[in] arg0 A data expression.
       inline
-      void make_most_significant_digit(data_expression& result, const data_expression& arg0)
+      void make_most_significant_digit_pos(data_expression& result, const data_expression& arg0)
       {
-        make_application(result, sort_pos::most_significant_digit(),arg0);
+        make_application(result, sort_pos::most_significant_digit_pos(),arg0);
       }
 
-      /// \brief Recogniser for application of \@most_significant_digit.
+      /// \brief Recogniser for application of \@most_significant_digit_pos.
       /// \param e A data expression.
-      /// \return true iff e is an application of function symbol most_significant_digit to a
+      /// \return true iff e is an application of function symbol most_significant_digit_pos to a
       ///     number of arguments.
       inline
-      bool is_most_significant_digit_application(const atermpp::aterm& e)
+      bool is_most_significant_digit_pos_application(const atermpp::aterm& e)
       {
-        return is_application(e) && is_most_significant_digit_function_symbol(atermpp::down_cast<application>(e).head());
+        return is_application(e) && is_most_significant_digit_pos_function_symbol(atermpp::down_cast<application>(e).head());
       }
 
-      /// \brief Generate identifier \@concat_digit.
-      /// \return Identifier \@concat_digit.
+      /// \brief Generate identifier \@concat_digit_pos.
+      /// \return Identifier \@concat_digit_pos.
       inline
-      const core::identifier_string& concat_digit_name()
+      const core::identifier_string& concat_digit_pos_name()
       {
-        static core::identifier_string concat_digit_name = core::identifier_string("@concat_digit");
-        return concat_digit_name;
+        static core::identifier_string concat_digit_pos_name = core::identifier_string("@concat_digit_pos");
+        return concat_digit_pos_name;
       }
 
-      /// \brief Constructor for function symbol \@concat_digit.
+      /// \brief Constructor for function symbol \@concat_digit_pos.
       
-      /// \return Function symbol concat_digit.
+      /// \return Function symbol concat_digit_pos.
       inline
-      const function_symbol& concat_digit()
+      const function_symbol& concat_digit_pos()
       {
-        static function_symbol concat_digit(concat_digit_name(), make_function_sort_(pos(), sort_machine_word::machine_word(), pos()));
-        return concat_digit;
+        static function_symbol concat_digit_pos(concat_digit_pos_name(), make_function_sort_(pos(), sort_machine_word::machine_word(), pos()));
+        return concat_digit_pos;
       }
 
-      /// \brief Recogniser for function \@concat_digit.
+      /// \brief Recogniser for function \@concat_digit_pos.
       /// \param e A data expression.
-      /// \return true iff e is the function symbol matching \@concat_digit.
+      /// \return true iff e is the function symbol matching \@concat_digit_pos.
       inline
-      bool is_concat_digit_function_symbol(const atermpp::aterm& e)
+      bool is_concat_digit_pos_function_symbol(const atermpp::aterm& e)
       {
         if (is_function_symbol(e))
         {
-          return atermpp::down_cast<function_symbol>(e) == concat_digit();
+          return atermpp::down_cast<function_symbol>(e) == concat_digit_pos();
         }
         return false;
       }
 
-      /// \brief Application of function symbol \@concat_digit.
+      /// \brief Application of function symbol \@concat_digit_pos.
       
       /// \param[in] arg0 A data expression.
       /// \param[in] arg1 A data expression.
-      /// \return Application of \@concat_digit to a number of arguments.
+      /// \return Application of \@concat_digit_pos to a number of arguments.
       inline
-      application concat_digit(const data_expression& arg0, const data_expression& arg1)
+      application concat_digit_pos(const data_expression& arg0, const data_expression& arg1)
       {
-        return sort_pos::concat_digit()(arg0, arg1);
+        return sort_pos::concat_digit_pos()(arg0, arg1);
       }
 
-      /// \brief Make an application of function symbol \@concat_digit.
-      /// \param[out] result The data expression where the \@concat_digit expression is put.
+      /// \brief Make an application of function symbol \@concat_digit_pos.
+      /// \param[out] result The data expression where the \@concat_digit_pos expression is put.
       
       /// \param[in] arg0 A data expression.
       /// \param[in] arg1 A data expression.
       inline
-      void make_concat_digit(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      void make_concat_digit_pos(data_expression& result, const data_expression& arg0, const data_expression& arg1)
       {
-        make_application(result, sort_pos::concat_digit(),arg0, arg1);
+        make_application(result, sort_pos::concat_digit_pos(),arg0, arg1);
       }
 
-      /// \brief Recogniser for application of \@concat_digit.
+      /// \brief Recogniser for application of \@concat_digit_pos.
       /// \param e A data expression.
-      /// \return true iff e is an application of function symbol concat_digit to a
+      /// \return true iff e is an application of function symbol concat_digit_pos to a
       ///     number of arguments.
       inline
-      bool is_concat_digit_application(const atermpp::aterm& e)
+      bool is_concat_digit_pos_application(const atermpp::aterm& e)
       {
-        return is_application(e) && is_concat_digit_function_symbol(atermpp::down_cast<application>(e).head());
+        return is_application(e) && is_concat_digit_pos_function_symbol(atermpp::down_cast<application>(e).head());
       }
 
       /// \brief Generate identifier \@equals_one.
@@ -1075,14 +1075,204 @@ namespace mcrl2::data::sort_pos
       {
         return is_application(e) && is_times_whr_mult_overflow_function_symbol(atermpp::down_cast<application>(e).head());
       }
+
+      /// \brief Generate identifier \@times_digit.
+      /// \return Identifier \@times_digit.
+      inline
+      const core::identifier_string& times_digit_name()
+      {
+        static core::identifier_string times_digit_name = core::identifier_string("@times_digit");
+        return times_digit_name;
+      }
+
+      /// \brief Constructor for function symbol \@times_digit.
+      
+      /// \return Function symbol times_digit.
+      inline
+      const function_symbol& times_digit()
+      {
+        static function_symbol times_digit(times_digit_name(), make_function_sort_(pos(), sort_machine_word::machine_word(), pos()));
+        return times_digit;
+      }
+
+      /// \brief Recogniser for function \@times_digit.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@times_digit.
+      inline
+      bool is_times_digit_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == times_digit();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@times_digit.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \return Application of \@times_digit to a number of arguments.
+      inline
+      application times_digit(const data_expression& arg0, const data_expression& arg1)
+      {
+        return sort_pos::times_digit()(arg0, arg1);
+      }
+
+      /// \brief Make an application of function symbol \@times_digit.
+      /// \param[out] result The data expression where the \@times_digit expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      inline
+      void make_times_digit(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      {
+        make_application(result, sort_pos::times_digit(),arg0, arg1);
+      }
+
+      /// \brief Recogniser for application of \@times_digit.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol times_digit to a
+      ///     number of arguments.
+      inline
+      bool is_times_digit_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_times_digit_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief Generate identifier \@times_base.
+      /// \return Identifier \@times_base.
+      inline
+      const core::identifier_string& times_base_name()
+      {
+        static core::identifier_string times_base_name = core::identifier_string("@times_base");
+        return times_base_name;
+      }
+
+      /// \brief Constructor for function symbol \@times_base.
+      
+      /// \return Function symbol times_base.
+      inline
+      const function_symbol& times_base()
+      {
+        static function_symbol times_base(times_base_name(), make_function_sort_(pos(), pos()));
+        return times_base;
+      }
+
+      /// \brief Recogniser for function \@times_base.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@times_base.
+      inline
+      bool is_times_base_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == times_base();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@times_base.
+      
+      /// \param[in] arg0 A data expression.
+      /// \return Application of \@times_base to a number of arguments.
+      inline
+      application times_base(const data_expression& arg0)
+      {
+        return sort_pos::times_base()(arg0);
+      }
+
+      /// \brief Make an application of function symbol \@times_base.
+      /// \param[out] result The data expression where the \@times_base expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      inline
+      void make_times_base(data_expression& result, const data_expression& arg0)
+      {
+        make_application(result, sort_pos::times_base(),arg0);
+      }
+
+      /// \brief Recogniser for application of \@times_base.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol times_base to a
+      ///     number of arguments.
+      inline
+      bool is_times_base_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_times_base_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief Generate identifier \@plus_shift.
+      /// \return Identifier \@plus_shift.
+      inline
+      const core::identifier_string& plus_shift_name()
+      {
+        static core::identifier_string plus_shift_name = core::identifier_string("@plus_shift");
+        return plus_shift_name;
+      }
+
+      /// \brief Constructor for function symbol \@plus_shift.
+      
+      /// \return Function symbol plus_shift.
+      inline
+      const function_symbol& plus_shift()
+      {
+        static function_symbol plus_shift(plus_shift_name(), make_function_sort_(pos(), pos(), pos()));
+        return plus_shift;
+      }
+
+      /// \brief Recogniser for function \@plus_shift.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@plus_shift.
+      inline
+      bool is_plus_shift_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == plus_shift();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@plus_shift.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \return Application of \@plus_shift to a number of arguments.
+      inline
+      application plus_shift(const data_expression& arg0, const data_expression& arg1)
+      {
+        return sort_pos::plus_shift()(arg0, arg1);
+      }
+
+      /// \brief Make an application of function symbol \@plus_shift.
+      /// \param[out] result The data expression where the \@plus_shift expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      inline
+      void make_plus_shift(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      {
+        make_application(result, sort_pos::plus_shift(),arg0, arg1);
+      }
+
+      /// \brief Recogniser for application of \@plus_shift.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol plus_shift to a
+      ///     number of arguments.
+      inline
+      bool is_plus_shift_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_plus_shift_function_symbol(atermpp::down_cast<application>(e).head());
+      }
       /// \brief Give all system defined mappings for pos
       /// \return All system defined mappings for pos
       inline
       function_symbol_vector pos_generate_functions_code()
       {
         function_symbol_vector result;
-        result.push_back(sort_pos::most_significant_digit());
-        result.push_back(sort_pos::concat_digit());
+        result.push_back(sort_pos::most_significant_digit_pos());
+        result.push_back(sort_pos::concat_digit_pos());
         result.push_back(sort_pos::equals_one());
         result.push_back(sort_pos::maximum());
         result.push_back(sort_pos::minimum());
@@ -1095,6 +1285,9 @@ namespace mcrl2::data::sort_pos
         result.push_back(sort_pos::times_overflow());
         result.push_back(sort_pos::times_ordered());
         result.push_back(sort_pos::times_whr_mult_overflow());
+        result.push_back(sort_pos::times_digit());
+        result.push_back(sort_pos::times_base());
+        result.push_back(sort_pos::plus_shift());
         return result;
       }
       
@@ -1117,8 +1310,8 @@ namespace mcrl2::data::sort_pos
       function_symbol_vector pos_mCRL2_usable_mappings()
       {
         function_symbol_vector result;
-        result.push_back(sort_pos::most_significant_digit());
-        result.push_back(sort_pos::concat_digit());
+        result.push_back(sort_pos::most_significant_digit_pos());
+        result.push_back(sort_pos::concat_digit_pos());
         result.push_back(sort_pos::equals_one());
         result.push_back(sort_pos::maximum());
         result.push_back(sort_pos::minimum());
@@ -1131,6 +1324,9 @@ namespace mcrl2::data::sort_pos
         result.push_back(sort_pos::times_overflow());
         result.push_back(sort_pos::times_ordered());
         result.push_back(sort_pos::times_whr_mult_overflow());
+        result.push_back(sort_pos::times_digit());
+        result.push_back(sort_pos::times_base());
+        result.push_back(sort_pos::plus_shift());
         return result;
       }
 
@@ -1153,7 +1349,7 @@ namespace mcrl2::data::sort_pos
       inline
       const data_expression& arg(const data_expression& e)
       {
-        assert(is_succpos_application(e) || is_most_significant_digit_application(e) || is_equals_one_application(e) || is_succ_application(e) || is_pos_predecessor_application(e));
+        assert(is_succpos_application(e) || is_most_significant_digit_pos_application(e) || is_equals_one_application(e) || is_succ_application(e) || is_pos_predecessor_application(e) || is_times_base_application(e));
         return atermpp::down_cast<application>(e)[0];
       }
 
@@ -1165,7 +1361,7 @@ namespace mcrl2::data::sort_pos
       inline
       const data_expression& arg1(const data_expression& e)
       {
-        assert(is_concat_digit_application(e) || is_times_overflow_application(e) || is_times_whr_mult_overflow_application(e));
+        assert(is_concat_digit_pos_application(e) || is_times_overflow_application(e) || is_times_whr_mult_overflow_application(e) || is_times_digit_application(e));
         return atermpp::down_cast<application>(e)[0];
       }
 
@@ -1177,7 +1373,7 @@ namespace mcrl2::data::sort_pos
       inline
       const data_expression& arg2(const data_expression& e)
       {
-        assert(is_concat_digit_application(e) || is_times_overflow_application(e) || is_times_whr_mult_overflow_application(e));
+        assert(is_concat_digit_pos_application(e) || is_times_overflow_application(e) || is_times_whr_mult_overflow_application(e) || is_times_digit_application(e));
         return atermpp::down_cast<application>(e)[1];
       }
 
@@ -1189,7 +1385,7 @@ namespace mcrl2::data::sort_pos
       inline
       const data_expression& left(const data_expression& e)
       {
-        assert(is_maximum_application(e) || is_minimum_application(e) || is_plus_application(e) || is_add_with_carry_application(e) || is_auxiliary_plus_pos_application(e) || is_times_application(e) || is_times_ordered_application(e));
+        assert(is_maximum_application(e) || is_minimum_application(e) || is_plus_application(e) || is_add_with_carry_application(e) || is_auxiliary_plus_pos_application(e) || is_times_application(e) || is_times_ordered_application(e) || is_plus_shift_application(e));
         return atermpp::down_cast<application>(e)[0];
       }
 
@@ -1201,7 +1397,7 @@ namespace mcrl2::data::sort_pos
       inline
       const data_expression& right(const data_expression& e)
       {
-        assert(is_maximum_application(e) || is_minimum_application(e) || is_plus_application(e) || is_add_with_carry_application(e) || is_auxiliary_plus_pos_application(e) || is_times_application(e) || is_times_ordered_application(e));
+        assert(is_maximum_application(e) || is_minimum_application(e) || is_plus_application(e) || is_add_with_carry_application(e) || is_auxiliary_plus_pos_application(e) || is_times_application(e) || is_times_ordered_application(e) || is_plus_shift_application(e));
         return atermpp::down_cast<application>(e)[1];
       }
 
@@ -1222,72 +1418,72 @@ namespace mcrl2::data::sort_pos
       inline
       data_equation_vector pos_generate_equations_code()
       {
-        variable vb("b",sort_bool::bool_());
         variable vp("p",pos());
         variable vp1("p1",pos());
         variable vp2("p2",pos());
-        variable vw("w",sort_machine_word::machine_word());
         variable vw1("w1",sort_machine_word::machine_word());
         variable vw2("w2",sort_machine_word::machine_word());
         variable voverflow("overflow",sort_machine_word::machine_word());
 
         data_equation_vector result;
-        result.emplace_back(variable_list(), c1(), most_significant_digit(sort_machine_word::one_word()));
-        result.emplace_back(variable_list({vw}), sort_bool::not_(sort_machine_word::equals_zero_word(vw)), equals_one(most_significant_digit(vw)), sort_machine_word::equals_one_word(vw));
-        result.emplace_back(variable_list({vp, vw}), equals_one(concat_digit(vp, vw)), sort_bool::false_());
+        result.emplace_back(variable_list(), c1(), most_significant_digit_pos(sort_machine_word::zero_word()));
+        result.emplace_back(variable_list({vw1}), equals_one(most_significant_digit_pos(vw1)), sort_machine_word::equals_zero_word(vw1));
+        result.emplace_back(variable_list({vp, vw1}), equals_one(concat_digit_pos(vp, vw1)), sort_bool::false_());
         result.emplace_back(variable_list({vp}), equals_one(succpos(vp)), sort_bool::false_());
         result.emplace_back(variable_list({vp}), succ(vp), succpos(vp));
-        result.emplace_back(variable_list({vw1}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), succpos(most_significant_digit(vw1)), if_(sort_machine_word::equals_max_word(vw1), concat_digit(most_significant_digit(sort_machine_word::one_word()), sort_machine_word::zero_word()), most_significant_digit(sort_machine_word::succ_word(vw1))));
-        result.emplace_back(variable_list({vp, vw1}), succpos(concat_digit(vp, vw1)), if_(sort_machine_word::equals_max_word(vw1), concat_digit(succpos(vp), sort_machine_word::zero_word()), concat_digit(vp, sort_machine_word::succ_word(vw1))));
-        result.emplace_back(variable_list({vw1, vw2}), sort_bool::and_(sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), sort_bool::not_(sort_machine_word::equals_zero_word(vw2))), equal_to(most_significant_digit(vw1), most_significant_digit(vw2)), sort_machine_word::equal_word(vw1, vw2));
-        result.emplace_back(variable_list({vp, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw2)), equal_to(concat_digit(vp, vw1), most_significant_digit(vw2)), sort_bool::false_());
-        result.emplace_back(variable_list({vp, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), equal_to(most_significant_digit(vw1), concat_digit(vp, vw2)), sort_bool::false_());
-        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), equal_to(concat_digit(vp1, vw1), concat_digit(vp2, vw2)), sort_bool::and_(sort_machine_word::equal_word(vw1, vw2), equal_to(vp1, vp2)));
+        result.emplace_back(variable_list({vw1}), succpos(most_significant_digit_pos(vw1)), if_(sort_machine_word::equals_max_word(vw1), concat_digit_pos(most_significant_digit_pos(sort_machine_word::zero_word()), sort_machine_word::zero_word()), most_significant_digit_pos(sort_machine_word::succ_word(vw1))));
+        result.emplace_back(variable_list({vp, vw1}), succpos(concat_digit_pos(vp, vw1)), if_(sort_machine_word::equals_max_word(vw1), concat_digit_pos(succpos(vp), sort_machine_word::zero_word()), concat_digit_pos(vp, sort_machine_word::succ_word(vw1))));
+        result.emplace_back(variable_list({vw1, vw2}), equal_to(most_significant_digit_pos(vw1), most_significant_digit_pos(vw2)), sort_machine_word::equal_word(vw1, vw2));
+        result.emplace_back(variable_list({vp, vw1, vw2}), equal_to(concat_digit_pos(vp, vw1), most_significant_digit_pos(vw2)), sort_bool::false_());
+        result.emplace_back(variable_list({vp, vw1, vw2}), equal_to(most_significant_digit_pos(vw1), concat_digit_pos(vp, vw2)), sort_bool::false_());
+        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), equal_to(concat_digit_pos(vp1, vw1), concat_digit_pos(vp2, vw2)), sort_bool::and_(sort_machine_word::equal_word(vw1, vw2), equal_to(vp1, vp2)));
         result.emplace_back(variable_list({vp1, vp2}), equals_one(vp2), equal_to(succpos(vp1), vp2), sort_bool::false_());
         result.emplace_back(variable_list({vp1, vp2}), sort_bool::not_(equals_one(vp2)), equal_to(succpos(vp1), vp2), equal_to(vp1, pos_predecessor(vp2)));
         result.emplace_back(variable_list({vp1, vp2}), equals_one(vp1), equal_to(vp1, succpos(vp2)), sort_bool::false_());
         result.emplace_back(variable_list({vp1, vp2}), sort_bool::not_(equals_one(vp1)), equal_to(vp1, succpos(vp2)), equal_to(pos_predecessor(vp1), vp2));
-        result.emplace_back(variable_list({vw1, vw2}), sort_bool::and_(sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), sort_bool::not_(sort_machine_word::equals_zero_word(vw2))), less(most_significant_digit(vw1), most_significant_digit(vw2)), sort_machine_word::less_word(vw1, vw2));
-        result.emplace_back(variable_list({vp, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw2)), less(concat_digit(vp, vw1), most_significant_digit(vw2)), sort_bool::false_());
-        result.emplace_back(variable_list({vp, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), less(most_significant_digit(vw1), concat_digit(vp, vw2)), sort_bool::true_());
-        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), less(concat_digit(vp1, vw1), concat_digit(vp2, vw2)), if_(sort_machine_word::less_word(vw1, vw2), less_equal(vp1, vp2), less(vp1, vp2)));
-        result.emplace_back(variable_list({vp1, vp2}), less(succpos(vp1), vp2), sort_bool::and_(less(most_significant_digit(sort_machine_word::two_word()), vp2), less(vp1, pos_predecessor(vp2))));
+        result.emplace_back(variable_list({vw1, vw2}), less(most_significant_digit_pos(vw1), most_significant_digit_pos(vw2)), sort_machine_word::less_word(vw1, vw2));
+        result.emplace_back(variable_list({vp, vw1, vw2}), less(concat_digit_pos(vp, vw1), most_significant_digit_pos(vw2)), sort_bool::false_());
+        result.emplace_back(variable_list({vp, vw1, vw2}), less(most_significant_digit_pos(vw1), concat_digit_pos(vp, vw2)), sort_bool::true_());
+        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), less(concat_digit_pos(vp1, vw1), concat_digit_pos(vp2, vw2)), if_(sort_machine_word::less_word(vw1, vw2), less_equal(vp1, vp2), less(vp1, vp2)));
+        result.emplace_back(variable_list({vp1, vp2}), less(succpos(vp1), vp2), sort_bool::and_(less(most_significant_digit_pos(sort_machine_word::one_word()), vp2), less(vp1, pos_predecessor(vp2))));
         result.emplace_back(variable_list({vp1, vp2}), less(vp1, succpos(vp2)), less_equal(vp1, vp2));
         result.emplace_back(variable_list({vp, vp1}), less_total(vp, vp1), less(vp, vp1));
-        result.emplace_back(variable_list({vp, vw1}), sort_machine_word::equals_one_word(vw1), less(vp, most_significant_digit(vw1)), sort_bool::false_());
-        result.emplace_back(variable_list({vw1, vw2}), sort_bool::and_(sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), sort_bool::not_(sort_machine_word::equals_zero_word(vw2))), less_equal(most_significant_digit(vw1), most_significant_digit(vw2)), sort_machine_word::less_equal_word(vw1, vw2));
-        result.emplace_back(variable_list({vp, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw2)), less_equal(concat_digit(vp, vw1), most_significant_digit(vw2)), sort_bool::false_());
-        result.emplace_back(variable_list({vp, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), less_equal(most_significant_digit(vw1), concat_digit(vp, vw2)), sort_bool::true_());
-        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), less_equal(concat_digit(vp1, vw1), concat_digit(vp2, vw2)), if_(sort_machine_word::less_equal_word(vw1, vw2), less_equal(vp1, vp2), less(vp1, vp2)));
+        result.emplace_back(variable_list({vp, vw1}), sort_machine_word::equals_zero_word(vw1), less(vp, most_significant_digit_pos(vw1)), sort_bool::false_());
+        result.emplace_back(variable_list({vw1, vw2}), less_equal(most_significant_digit_pos(vw1), most_significant_digit_pos(vw2)), sort_machine_word::less_equal_word(vw1, vw2));
+        result.emplace_back(variable_list({vp, vw1, vw2}), less_equal(concat_digit_pos(vp, vw1), most_significant_digit_pos(vw2)), sort_bool::false_());
+        result.emplace_back(variable_list({vp, vw1, vw2}), less_equal(most_significant_digit_pos(vw1), concat_digit_pos(vp, vw2)), sort_bool::true_());
+        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), less_equal(concat_digit_pos(vp1, vw1), concat_digit_pos(vp2, vw2)), if_(sort_machine_word::less_equal_word(vw1, vw2), less_equal(vp1, vp2), less(vp1, vp2)));
         result.emplace_back(variable_list({vp1, vp2}), less_equal(succpos(vp1), vp2), less(vp1, vp2));
         result.emplace_back(variable_list({vp1, vp2}), less_equal(vp1, succpos(vp2)), sort_bool::or_(equals_one(vp1), less_equal(pos_predecessor(vp1), vp2)));
-        result.emplace_back(variable_list({vp, vw1}), sort_machine_word::equals_one_word(vw1), less_equal(most_significant_digit(vw1), vp), sort_bool::true_());
+        result.emplace_back(variable_list({vp, vw1}), sort_machine_word::equals_zero_word(vw1), less_equal(most_significant_digit_pos(vw1), vp), sort_bool::true_());
         result.emplace_back(variable_list({vp1, vp2}), maximum(vp1, vp2), if_(less_equal(vp1, vp2), vp2, vp1));
         result.emplace_back(variable_list({vp1, vp2}), minimum(vp1, vp2), if_(less_equal(vp1, vp2), vp1, vp2));
-        result.emplace_back(variable_list({vw1}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), pos_predecessor(most_significant_digit(vw1)), if_(sort_machine_word::equals_one_word(vw1), most_significant_digit(sort_machine_word::one_word()), most_significant_digit(sort_machine_word::pred_word(vw1))));
-        result.emplace_back(variable_list({vp, vw1}), pos_predecessor(concat_digit(vp, vw1)), if_(sort_machine_word::equals_zero_word(vw1), if_(equals_one(vp), most_significant_digit(sort_machine_word::max_word()), concat_digit(pos_predecessor(vp), sort_machine_word::max_word())), concat_digit(vp, sort_machine_word::pred_word(vw1))));
+        result.emplace_back(variable_list({vw1}), pos_predecessor(most_significant_digit_pos(vw1)), if_(sort_machine_word::equals_zero_word(vw1), most_significant_digit_pos(sort_machine_word::zero_word()), most_significant_digit_pos(sort_machine_word::pred_word(vw1))));
+        result.emplace_back(variable_list({vp, vw1}), pos_predecessor(concat_digit_pos(vp, vw1)), if_(sort_machine_word::equals_zero_word(vw1), if_(equals_one(vp), most_significant_digit_pos(sort_machine_word::max_word()), concat_digit_pos(pos_predecessor(vp), sort_machine_word::max_word())), concat_digit_pos(vp, sort_machine_word::pred_word(vw1))));
         result.emplace_back(variable_list({vp}), pos_predecessor(succpos(vp)), vp);
-        result.emplace_back(variable_list({vw1, vw2}), sort_bool::and_(sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), sort_bool::not_(sort_machine_word::equals_zero_word(vw2))), plus(most_significant_digit(vw1), most_significant_digit(vw2)), if_(sort_machine_word::add_overflow_word(vw1, vw2), concat_digit(most_significant_digit(sort_machine_word::one_word()), sort_machine_word::add_word(vw1, vw2)), most_significant_digit(sort_machine_word::add_word(vw1, vw2))));
-        result.emplace_back(variable_list({vw1, vw2}), sort_bool::and_(sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), sort_bool::not_(sort_machine_word::equals_zero_word(vw2))), add_with_carry(most_significant_digit(vw1), most_significant_digit(vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit(most_significant_digit(sort_machine_word::one_word()), sort_machine_word::add_with_carry_word(vw1, vw2)), most_significant_digit(sort_machine_word::add_with_carry_word(vw1, vw2))));
-        result.emplace_back(variable_list({vp1, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw2)), plus(concat_digit(vp1, vw1), most_significant_digit(vw2)), if_(sort_machine_word::add_overflow_word(vw1, vw2), concat_digit(succpos(vp1), sort_machine_word::add_word(vw1, vw2)), concat_digit(vp1, sort_machine_word::add_word(vw1, vw2))));
-        result.emplace_back(variable_list({vp1, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw2)), add_with_carry(concat_digit(vp1, vw1), most_significant_digit(vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit(succpos(vp1), sort_machine_word::add_with_carry_word(vw1, vw2)), concat_digit(vp1, sort_machine_word::add_with_carry_word(vw1, vw2))));
-        result.emplace_back(variable_list({vp2, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), plus(most_significant_digit(vw1), concat_digit(vp2, vw2)), if_(sort_machine_word::add_overflow_word(vw1, vw2), concat_digit(succpos(vp2), sort_machine_word::add_word(vw1, vw2)), concat_digit(vp2, sort_machine_word::add_word(vw1, vw2))));
-        result.emplace_back(variable_list({vp2, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), add_with_carry(most_significant_digit(vw1), concat_digit(vp2, vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit(succpos(vp2), sort_machine_word::add_with_carry_word(vw1, vw2)), concat_digit(vp2, sort_machine_word::add_with_carry_word(vw1, vw2))));
-        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), plus(concat_digit(vp1, vw1), concat_digit(vp2, vw2)), if_(sort_machine_word::add_overflow_word(vw1, vw2), concat_digit(add_with_carry(vp1, vp2), sort_machine_word::add_word(vw1, vw2)), concat_digit(plus(vp1, vp2), sort_machine_word::add_word(vw1, vw2))));
-        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), add_with_carry(concat_digit(vp1, vw1), concat_digit(vp2, vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit(add_with_carry(vp1, vp2), sort_machine_word::add_with_carry_word(vw1, vw2)), concat_digit(plus(vp1, vp2), sort_machine_word::add_with_carry_word(vw1, vw2))));
+        result.emplace_back(variable_list({vw1, vw2}), plus(most_significant_digit_pos(vw1), most_significant_digit_pos(vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit_pos(most_significant_digit_pos(sort_machine_word::zero_word()), sort_machine_word::add_with_carry_word(vw1, vw2)), most_significant_digit_pos(sort_machine_word::add_with_carry_word(vw1, vw2))));
+        result.emplace_back(variable_list({vp1, vw1, vw2}), plus(concat_digit_pos(vp1, vw1), most_significant_digit_pos(vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit_pos(succpos(vp1), sort_machine_word::add_with_carry_word(vw1, vw2)), concat_digit_pos(vp1, sort_machine_word::add_with_carry_word(vw1, vw2))));
+        result.emplace_back(variable_list({vp2, vw1, vw2}), plus(most_significant_digit_pos(vw1), concat_digit_pos(vp2, vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit_pos(succpos(vp2), sort_machine_word::add_with_carry_word(vw1, vw2)), concat_digit_pos(vp2, sort_machine_word::add_with_carry_word(vw1, vw2))));
+        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), plus(concat_digit_pos(vp1, vw1), concat_digit_pos(vp2, vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit_pos(add_with_carry(vp1, vp2), sort_machine_word::add_with_carry_word(vw1, vw2)), concat_digit_pos(plus(vp1, vp2), sort_machine_word::add_with_carry_word(vw1, vw2))));
         result.emplace_back(variable_list({vp1, vp2}), plus(succpos(vp1), vp2), succpos(plus(vp1, vp2)));
         result.emplace_back(variable_list({vp1, vp2}), plus(vp1, succpos(vp2)), succpos(plus(vp1, vp2)));
         result.emplace_back(variable_list({vp1, vp2}), auxiliary_plus_pos(vp1, vp2), plus(vp1, vp2));
-        result.emplace_back(variable_list({vw1, vw2}), sort_bool::and_(sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), sort_bool::not_(sort_machine_word::equals_zero_word(vw2))), times(most_significant_digit(vw1), most_significant_digit(vw2)), times_whr_mult_overflow(sort_machine_word::times_word(vw1, vw2), sort_machine_word::times_overflow_word(vw1, vw2)));
-        result.emplace_back(variable_list({vp2, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), times(most_significant_digit(vw1), concat_digit(vp2, vw2)), concat_digit(times_overflow(vp2, vw1, sort_machine_word::times_overflow_word(vw1, vw2)), sort_machine_word::times_word(vw1, vw2)));
-        result.emplace_back(variable_list({vp1, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw2)), times(concat_digit(vp1, vw1), most_significant_digit(vw2)), concat_digit(times_overflow(vp1, vw2, sort_machine_word::times_overflow_word(vw1, vw2)), sort_machine_word::times_word(vw1, vw2)));
-        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), times(concat_digit(vp1, vw1), concat_digit(vp2, vw2)), if_(less(vp1, vp2), times_ordered(concat_digit(vp1, vw1), concat_digit(vp2, vw2)), times_ordered(concat_digit(vp2, vw2), concat_digit(vp1, vw1))));
-        result.emplace_back(variable_list({vp2, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), times_ordered(most_significant_digit(vw1), concat_digit(vp2, vw2)), concat_digit(times_overflow(vp2, vw1, sort_machine_word::times_overflow_word(vw1, vw2)), sort_machine_word::times_word(vw1, vw2)));
-        result.emplace_back(variable_list({vp1, vp2, vw1}), sort_machine_word::equals_zero_word(vw1), times_ordered(concat_digit(vp1, vw1), vp2), concat_digit(times_ordered(vp1, vp2), sort_machine_word::zero_word()));
-        result.emplace_back(variable_list({vp1, vp2, vw1}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), times_ordered(concat_digit(vp1, vw1), vp2), plus(concat_digit(times_ordered(vp1, vp2), sort_machine_word::zero_word()), times_overflow(vp2, vw1, sort_machine_word::zero_word())));
-        result.emplace_back(variable_list({vw1, vw2}), times_whr_mult_overflow(vw1, vw2), if_(sort_machine_word::equals_zero_word(vw2), most_significant_digit(vw1), concat_digit(most_significant_digit(vw2), vw1)));
-        result.emplace_back(variable_list({voverflow, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw1)), times_overflow(most_significant_digit(vw1), vw2, voverflow), times_whr_mult_overflow(sort_machine_word::times_with_carry_word(vw1, vw2, voverflow), sort_machine_word::times_with_carry_overflow_word(vw1, vw2, voverflow)));
-        result.emplace_back(variable_list({voverflow, vp1, vw1, vw2}), sort_bool::not_(sort_machine_word::equals_zero_word(vw2)), times_overflow(concat_digit(vp1, vw1), vw2, voverflow), concat_digit(times_overflow(vp1, vw2, sort_machine_word::times_with_carry_overflow_word(vw1, vw2, voverflow)), sort_machine_word::times_with_carry_word(vw1, vw2, voverflow)));
+        result.emplace_back(variable_list({vw1, vw2}), add_with_carry(most_significant_digit_pos(vw1), most_significant_digit_pos(vw2)), if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), concat_digit_pos(if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), most_significant_digit_pos(sort_machine_word::one_word()), most_significant_digit_pos(sort_machine_word::zero_word())), sort_machine_word::succ_word(sort_machine_word::add_with_carry_word(vw1, vw2))), if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), concat_digit_pos(most_significant_digit_pos(sort_machine_word::zero_word()), sort_machine_word::zero_word()), most_significant_digit_pos(sort_machine_word::succ_word(sort_machine_word::add_with_carry_word(vw1, vw2))))));
+        result.emplace_back(variable_list({vp1, vw1, vw2}), add_with_carry(concat_digit_pos(vp1, vw1), most_significant_digit_pos(vw2)), concat_digit_pos(if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), succpos(succpos(vp1)), succpos(vp1)), if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), succpos(vp1), vp1)), sort_machine_word::succ_word(sort_machine_word::add_with_carry_word(vw1, vw2))));
+        result.emplace_back(variable_list({vp2, vw1, vw2}), add_with_carry(most_significant_digit_pos(vw1), concat_digit_pos(vp2, vw2)), concat_digit_pos(if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), succpos(succpos(vp2)), succpos(vp2)), if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), succpos(vp2), vp2)), sort_machine_word::succ_word(sort_machine_word::add_with_carry_word(vw1, vw2))));
+        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), add_with_carry(concat_digit_pos(vp1, vw1), concat_digit_pos(vp2, vw2)), concat_digit_pos(if_(sort_machine_word::add_with_carry_overflow_word(vw1, vw2), if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), succpos(add_with_carry(vp1, vp2)), add_with_carry(vp1, vp2)), if_(sort_machine_word::equals_max_word(sort_machine_word::add_with_carry_word(vw1, vw2)), add_with_carry(vp1, vp2), plus(vp1, vp2))), sort_machine_word::succ_word(sort_machine_word::add_with_carry_word(vw1, vw2))));
+        result.emplace_back(variable_list({vp, vw1}), times(vp, most_significant_digit_pos(vw1)), times_digit(vp, vw1));
+        result.emplace_back(variable_list({vp2, vw1, vw2}), times(most_significant_digit_pos(vw1), concat_digit_pos(vp2, vw2)), times_digit(concat_digit_pos(vp2, vw2), vw1));
+        result.emplace_back(variable_list({vp1, vp2, vw1, vw2}), times(concat_digit_pos(vp1, vw1), concat_digit_pos(vp2, vw2)), if_(less(vp1, vp2), times_ordered(concat_digit_pos(vp1, vw1), concat_digit_pos(vp2, vw2)), times_ordered(concat_digit_pos(vp2, vw2), concat_digit_pos(vp1, vw1))));
+        result.emplace_back(variable_list({vp2, vw1}), times_ordered(most_significant_digit_pos(vw1), vp2), times_digit(vp2, vw1));
+        result.emplace_back(variable_list({vp1, vp2, vw1}), times_ordered(concat_digit_pos(vp1, vw1), vp2), plus_shift(times_ordered(vp1, vp2), times_digit(vp2, vw1)));
+        result.emplace_back(variable_list({vp, vw1}), times_digit(vp, vw1), if_(sort_machine_word::equals_max_word(vw1), times_base(vp), times_overflow(vp, sort_machine_word::succ_word(vw1), sort_machine_word::zero_word())));
+        result.emplace_back(variable_list({vp}), times_base(vp), if_(equals_one(vp), most_significant_digit_pos(sort_machine_word::max_word()), concat_digit_pos(pos_predecessor(vp), sort_machine_word::max_word())));
+        result.emplace_back(variable_list({vp, vw1}), plus_shift(vp, most_significant_digit_pos(vw1)), concat_digit_pos(vp, vw1));
+        result.emplace_back(variable_list({vp, vp2, vw2}), plus_shift(vp, concat_digit_pos(vp2, vw2)), concat_digit_pos(plus(vp, vp2), vw2));
+        result.emplace_back(variable_list({voverflow, vw1, vw2}), times_overflow(most_significant_digit_pos(vw1), vw2, voverflow), times_whr_mult_overflow(sort_machine_word::times_bij_word(vw1, vw2, voverflow), sort_machine_word::times_bij_overflow_word(vw1, vw2, voverflow)));
+        result.emplace_back(variable_list({voverflow, vp1, vw1, vw2}), times_overflow(concat_digit_pos(vp1, vw1), vw2, voverflow), concat_digit_pos(times_overflow(vp1, vw2, sort_machine_word::times_bij_overflow_word(vw1, vw2, voverflow)), sort_machine_word::times_bij_word(vw1, vw2, voverflow)));
+        result.emplace_back(variable_list({vw1, vw2}), times_whr_mult_overflow(vw1, vw2), if_(sort_machine_word::equals_zero_word(vw2), most_significant_digit_pos(vw1), concat_digit_pos(most_significant_digit_pos(sort_machine_word::pred_word(vw2)), vw1)));
         return result;
       }
 

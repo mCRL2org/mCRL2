@@ -1327,13 +1327,13 @@ namespace mcrl2::data::sort_real
         {
           target_sort = sort_int::int_();
         }
-        else if (s0 == sort_pos::pos() && s1 == sort_nat::nat())
-        {
-          target_sort = sort_pos::pos();
-        }
         else if (s0 == sort_nat::nat() && s1 == sort_nat::nat())
         {
           target_sort = sort_nat::nat();
+        }
+        else if (s0 == sort_pos::pos() && s1 == sort_nat::nat())
+        {
+          target_sort = sort_pos::pos();
         }
         else
         {
@@ -1353,7 +1353,7 @@ namespace mcrl2::data::sort_real
         if (is_function_symbol(e))
         {
           const function_symbol& f = atermpp::down_cast<function_symbol>(e);
-          return f.name() == exp_name() && atermpp::down_cast<function_sort>(f.sort()).domain().size() == 2 && (f == exp(real_(), sort_int::int_()) || f == exp(sort_int::int_(), sort_nat::nat()) || f == exp(sort_pos::pos(), sort_nat::nat()) || f == exp(sort_nat::nat(), sort_nat::nat()));
+          return f.name() == exp_name() && atermpp::down_cast<function_sort>(f.sort()).domain().size() == 2 && (f == exp(real_(), sort_int::int_()) || f == exp(sort_int::int_(), sort_nat::nat()) || f == exp(sort_nat::nat(), sort_nat::nat()) || f == exp(sort_pos::pos(), sort_nat::nat()));
         }
         return false;
       }

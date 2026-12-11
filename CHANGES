@@ -1,4 +1,15 @@
 ===============================================================================
+Changes since toolset release 202607.0 (not yet released):
+===============================================================================
+
+List of changes:
+  - With machine numbers enabled (the default), numbers of sort Pos and Nat are
+    represented differently internally, so that every number has exactly one
+    representation. As a consequence, numbers in .lps, .pbes, .lts and other
+    binary files written by earlier versions of the toolset are not read
+    correctly; regenerate such files from their mCRL2 sources.
+
+===============================================================================
 Changes between toolset releases 202607.0 and 202507.0:
 ===============================================================================
 

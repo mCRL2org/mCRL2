@@ -1,4 +1,4 @@
-// Author(s): Jeroen van der Wulp, Wieger Wesselink
+// Author(s): Jeroen Keiren, Jeroen van der Wulp, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -11,11 +11,13 @@
 
 #include "mcrl2/data/consistency.h"
 #include "mcrl2/data/detail/concepts.h"
+#include "mcrl2/data/detail/rewrite_strategies.h"
 #include "mcrl2/data/enumerator_with_iterator.h"
 #include "mcrl2/data/optimized_boolean_operators.h"
 #include "mcrl2/data/parse.h"
 #include "mcrl2/data/print.h"
 #include "mcrl2/data/replace.h"
+#include "mcrl2/data/standard_numbers_utility.h"
 #include "mcrl2/data/substitutions/mutable_map_substitution.h"
 
 using namespace mcrl2;
@@ -211,6 +213,50 @@ BOOST_AUTO_TEST_CASE(test_ticket_1486b)
   std::size_t number_of_solutions = 1;
   bool more_solutions_possible = false;
   enumerate(dataspec_text, variable_text, expression_text, free_variable_text, number_of_solutions, more_solutions_possible);
+}
+
+// max(p, n) and max(n, p) with p : Pos and n : Nat rewrite to a term that contains Nat2Pos(n). When the enumerator
+// splits n into @succ_nat(n'), Nat2Pos(@succ_nat(n')) must reduce as well, otherwise every element of the form
+// max(3, @succ_nat(...)) == 2 stays open and the enumeration does not terminate.
+BOOST_AUTO_TEST_CASE(test_maximum_pos_nat)
+{
+  using enumerator_element = enumerator_list_element_with_substitution<>;
+  using enumerator_type = enumerator_algorithm_with_iterator<>;
+
+  data_specification dataspec;
+  dataspec.add_context_sort(sort_nat::nat());
+  const variable n("n", sort_nat::nat());
+  const variable_list variables({n});
+
+  // The terms are built directly: when max(3, n) is parsed, the type checker may select max : Nat # Nat -> Nat.
+  const std::vector<std::pair<data_expression, std::vector<data_expression>>> cases = {
+    {equal_to(sort_nat::maximum(sort_pos::pos(3), n), sort_pos::pos(5)), {sort_nat::nat(5)}},
+    {equal_to(sort_nat::maximum(n, sort_pos::pos(3)), sort_pos::pos(5)), {sort_nat::nat(5)}},
+    {equal_to(sort_nat::maximum(sort_pos::pos(3), n), sort_pos::pos(2)), {}},
+    {equal_to(sort_nat::maximum(n, sort_pos::pos(3)), sort_pos::pos(2)), {}},
+  };
+
+  for (const rewrite_strategy strategy: data::detail::get_test_rewrite_strategies(false))
+  {
+    rewriter rewr(dataspec, strategy);
+    data::enumerator_identifier_generator id_generator;
+    enumerator_type enumerator(rewr, dataspec, rewr, id_generator);
+    for (const std::pair<data_expression, std::vector<data_expression>>& c: cases)
+    {
+      std::cout << "ENUMERATE " << pp(variables) << " satisfying " << pp(c.first) << " with " << strategy << "\n";
+      std::vector<data_expression> solutions;
+      mutable_indexed_substitution<> sigma;
+      data::enumerator_queue<enumerator_element> enumerator_deque(enumerator_element(variables, c.first));
+      for (enumerator_type::iterator i = enumerator.begin(sigma, enumerator_deque); i != enumerator.end(); ++i)
+      {
+        BOOST_CHECK(sort_bool::is_true_function_symbol(i->expression()));
+        mutable_map_substitution<> rho;
+        i->add_assignments(variables, rho, rewr);
+        solutions.push_back(rho(n));
+      }
+      BOOST_CHECK(solutions == c.second);
+    }
+  }
 }
 
 BOOST_AUTO_TEST_CASE(tree_test)

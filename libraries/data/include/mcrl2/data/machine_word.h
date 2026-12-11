@@ -1484,6 +1484,182 @@ namespace mcrl2::data::sort_machine_word
       }
 
 
+      /// \brief Generate identifier \@times_bij_word.
+      /// \return Identifier \@times_bij_word.
+      inline
+      const core::identifier_string& times_bij_word_name()
+      {
+        static core::identifier_string times_bij_word_name = core::identifier_string("@times_bij_word");
+        return times_bij_word_name;
+      }
+
+      /// \brief Constructor for function symbol \@times_bij_word.
+      
+      /// \return Function symbol times_bij_word.
+      inline
+      const function_symbol& times_bij_word()
+      {
+        static function_symbol times_bij_word(times_bij_word_name(), make_function_sort_(machine_word(), machine_word(), machine_word(), machine_word()));
+        return times_bij_word;
+      }
+
+      /// \brief Recogniser for function \@times_bij_word.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@times_bij_word.
+      inline
+      bool is_times_bij_word_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == times_bij_word();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@times_bij_word.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \return Application of \@times_bij_word to a number of arguments.
+      inline
+      application times_bij_word(const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        return sort_machine_word::times_bij_word()(arg0, arg1, arg2);
+      }
+
+      /// \brief Make an application of function symbol \@times_bij_word.
+      /// \param[out] result The data expression where the \@times_bij_word expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      inline
+      void make_times_bij_word(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        make_application(result, sort_machine_word::times_bij_word(),arg0, arg1, arg2);
+      }
+
+      /// \brief Recogniser for application of \@times_bij_word.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol times_bij_word to a
+      ///     number of arguments.
+      inline
+      bool is_times_bij_word_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_times_bij_word_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@times_bij_word.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \post result is the data expression corresponding to an application of \@times_bij_word.
+      inline
+      void times_bij_word_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void times_bij_word_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==times_bij_word());
+        times_bij_word_manual_implementation(result, a[0], a[1], a[2]);
+      }
+
+
+      /// \brief Generate identifier \@times_bij_overflow_word.
+      /// \return Identifier \@times_bij_overflow_word.
+      inline
+      const core::identifier_string& times_bij_overflow_word_name()
+      {
+        static core::identifier_string times_bij_overflow_word_name = core::identifier_string("@times_bij_overflow_word");
+        return times_bij_overflow_word_name;
+      }
+
+      /// \brief Constructor for function symbol \@times_bij_overflow_word.
+      
+      /// \return Function symbol times_bij_overflow_word.
+      inline
+      const function_symbol& times_bij_overflow_word()
+      {
+        static function_symbol times_bij_overflow_word(times_bij_overflow_word_name(), make_function_sort_(machine_word(), machine_word(), machine_word(), machine_word()));
+        return times_bij_overflow_word;
+      }
+
+      /// \brief Recogniser for function \@times_bij_overflow_word.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@times_bij_overflow_word.
+      inline
+      bool is_times_bij_overflow_word_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == times_bij_overflow_word();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@times_bij_overflow_word.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \return Application of \@times_bij_overflow_word to a number of arguments.
+      inline
+      application times_bij_overflow_word(const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        return sort_machine_word::times_bij_overflow_word()(arg0, arg1, arg2);
+      }
+
+      /// \brief Make an application of function symbol \@times_bij_overflow_word.
+      /// \param[out] result The data expression where the \@times_bij_overflow_word expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      inline
+      void make_times_bij_overflow_word(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        make_application(result, sort_machine_word::times_bij_overflow_word(),arg0, arg1, arg2);
+      }
+
+      /// \brief Recogniser for application of \@times_bij_overflow_word.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol times_bij_overflow_word to a
+      ///     number of arguments.
+      inline
+      bool is_times_bij_overflow_word_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_times_bij_overflow_word_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@times_bij_overflow_word.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \post result is the data expression corresponding to an application of \@times_bij_overflow_word.
+      inline
+      void times_bij_overflow_word_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void times_bij_overflow_word_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==times_bij_overflow_word());
+        times_bij_overflow_word_manual_implementation(result, a[0], a[1], a[2]);
+      }
+
+
       /// \brief Generate identifier \@minus_word.
       /// \return Identifier \@minus_word.
       inline
@@ -3491,6 +3667,8 @@ namespace mcrl2::data::sort_machine_word
         result.push_back(sort_machine_word::times_with_carry_word());
         result.push_back(sort_machine_word::times_overflow_word());
         result.push_back(sort_machine_word::times_with_carry_overflow_word());
+        result.push_back(sort_machine_word::times_bij_word());
+        result.push_back(sort_machine_word::times_bij_overflow_word());
         result.push_back(sort_machine_word::minus_word());
         result.push_back(sort_machine_word::monus_word());
         result.push_back(sort_machine_word::div_word());
@@ -3553,6 +3731,8 @@ namespace mcrl2::data::sort_machine_word
         result.push_back(sort_machine_word::times_with_carry_word());
         result.push_back(sort_machine_word::times_overflow_word());
         result.push_back(sort_machine_word::times_with_carry_overflow_word());
+        result.push_back(sort_machine_word::times_bij_word());
+        result.push_back(sort_machine_word::times_bij_overflow_word());
         result.push_back(sort_machine_word::minus_word());
         result.push_back(sort_machine_word::monus_word());
         result.push_back(sort_machine_word::div_word());
@@ -3605,6 +3785,8 @@ namespace mcrl2::data::sort_machine_word
         result[sort_machine_word::times_with_carry_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::times_with_carry_word_application,"sort_machine_word::times_with_carry_word_manual_implementation");
         result[sort_machine_word::times_overflow_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::times_overflow_word_application,"sort_machine_word::times_overflow_word_manual_implementation");
         result[sort_machine_word::times_with_carry_overflow_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::times_with_carry_overflow_word_application,"sort_machine_word::times_with_carry_overflow_word_manual_implementation");
+        result[sort_machine_word::times_bij_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::times_bij_word_application,"sort_machine_word::times_bij_word_manual_implementation");
+        result[sort_machine_word::times_bij_overflow_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::times_bij_overflow_word_application,"sort_machine_word::times_bij_overflow_word_manual_implementation");
         result[sort_machine_word::minus_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::minus_word_application,"sort_machine_word::minus_word_manual_implementation");
         result[sort_machine_word::monus_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::monus_word_application,"sort_machine_word::monus_word_manual_implementation");
         result[sort_machine_word::div_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::div_word_application,"sort_machine_word::div_word_manual_implementation");
@@ -3674,7 +3856,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& arg1(const data_expression& e)
       {
-        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
+        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
         return atermpp::down_cast<application>(e)[0];
       }
 
@@ -3686,7 +3868,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& arg2(const data_expression& e)
       {
-        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
+        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
         return atermpp::down_cast<application>(e)[1];
       }
 
@@ -3698,7 +3880,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& arg3(const data_expression& e)
       {
-        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e));
+        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e));
         return atermpp::down_cast<application>(e)[2];
       }
 

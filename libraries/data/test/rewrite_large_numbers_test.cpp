@@ -1,4 +1,4 @@
-// Author(s): Jan Friso Groote
+// Author(s): Jan Friso Groote, Jeroen Keiren
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -155,42 +155,31 @@ BOOST_AUTO_TEST_CASE(square_root_test)
 using big_natural = boost::multiprecision::cpp_int;
 static constexpr std::size_t word_bits = std::numeric_limits<std::size_t>::digits;
 
-// The machine word digits of n >= 0, least significant first.
-static std::vector<std::size_t> digits_of(big_natural n)
-{
-  std::vector<std::size_t> result;
-  do
-  {
-    result.push_back(static_cast<std::size_t>(n & std::numeric_limits<std::size_t>::max()));
-    n >>= word_bits;
-  }
-  while (n != 0);
-  return result;
-}
-
-// The normal form of n as an expression of sort Nat.
-static data_expression nat_from_digits(const big_natural& n)
-{
-  const std::vector<std::size_t> d = digits_of(n);
-  data_expression result = sort_nat::most_significant_digit_nat(machine_number(d.back()));
-  for (std::size_t i = d.size() - 1; i > 0; --i)
-  {
-    result = sort_nat::concat_digit(result, machine_number(d[i - 1]));
-  }
-  return result;
-}
-
-// The normal form of n > 0 as an expression of sort Pos.
+// The normal form of n > 0 as an expression of sort Pos, in bijective base 2^64: the word w stands
+// for the digit w + 1, so n is @most_significant_digit_pos(n - 1) if n <= 2^64, and otherwise
+// @concat_digit_pos(p, (n - 1) mod 2^64) with p the normal form of (n - 1) div 2^64.
 static data_expression pos_from_digits(const big_natural& n)
 {
   assert(n > 0);
-  const std::vector<std::size_t> d = digits_of(n);
-  data_expression result = sort_pos::most_significant_digit(machine_number(d.back()));
-  for (std::size_t i = d.size() - 1; i > 0; --i)
+  const big_natural base = big_natural(1) << word_bits;
+  if (n <= base)
   {
-    result = sort_pos::concat_digit(result, machine_number(d[i - 1]));
+    return sort_pos::most_significant_digit_pos(machine_number(static_cast<std::size_t>(n - 1)));
   }
-  return result;
+  return sort_pos::concat_digit_pos(pos_from_digits((n - 1) / base),
+    machine_number(static_cast<std::size_t>((n - 1) % base)));
+}
+
+// The normal form of n as an expression of sort Nat: @most_significant_digit_nat(n) if n < 2^64, and
+// otherwise @concat_digit_nat(p, n mod 2^64) with p the Pos normal form of n div 2^64.
+static data_expression nat_from_digits(const big_natural& n)
+{
+  const big_natural base = big_natural(1) << word_bits;
+  if (n < base)
+  {
+    return sort_nat::most_significant_digit_nat(machine_number(static_cast<std::size_t>(n)));
+  }
+  return sort_nat::concat_digit_nat(pos_from_digits(n / base), machine_number(static_cast<std::size_t>(n % base)));
 }
 
 // Positive numbers around powers of 2^word_bits, with digits 0, 1 and the largest machine word.

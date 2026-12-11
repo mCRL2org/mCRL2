@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -563,10 +563,11 @@ struct absinthe_algorithm
       unprintable["@func_update"] = "func_update";
       unprintable["@cInt"] = "cInt";
       unprintable["@cNeg"] = "cNeg";
-      unprintable["@most_significant_digit"] = "most_significant_digit";
+      unprintable["@most_significant_digit_pos"] = "most_significant_digit_pos";
       unprintable["@succ_pos"] = "succpos";
-      unprintable["@most_significant_digitNat"] = "most_significant_digitNat";
-      unprintable["@concat_digit"] = "concat_digit";
+      unprintable["@most_significant_digit_nat"] = "most_significant_digit_nat";
+      unprintable["@concat_digit_pos"] = "concat_digit_pos";
+      unprintable["@concat_digit_nat"] = "concat_digit_nat";
       unprintable["@succ_nat"] = "succ_nat";
       
 

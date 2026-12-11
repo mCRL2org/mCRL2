@@ -1,4 +1,4 @@
-// Author(s): Ruud Koolen, Thomas Neele
+// Author(s): Jeroen Keiren, Ruud Koolen, Thomas Neele
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -253,11 +253,10 @@ nt.set_native_definition(sort_nat::c0(), pp(sort_nat::c0()));
   nt.mappings[sort_nat::natpred()] = data_equation(variable_list({v1}), sort_nat::natpred(v1), sort_int::minus(v1, sort_nat::nat(1)));
   nt.set_native_definition(sort_machine_word::zero_word(), "0");
   nt.set_native_definition(sort_machine_word::one_word(), "1");
-  nt.expressions[sort_pos::most_significant_digit()] = pp_translation;
-  nt.expressions[sort_pos::concat_digit()] = pp_translation;
+  nt.expressions[sort_pos::most_significant_digit_pos()] = pp_translation;
+  nt.expressions[sort_pos::concat_digit_pos()] = pp_translation;
   nt.expressions[sort_nat::most_significant_digit_nat()] = pp_translation;
-  nt.expressions[sort_nat::concat_digit(sort_nat::nat(), sort_machine_word::machine_word())] = pp_translation;
-  // nt.set_ambiguous(sort_nat::concat_digit())
+  nt.expressions[sort_nat::concat_digit_nat()] = pp_translation;
 #else
   nt.expressions[sort_pos::cdub()] = pp_translation;
   nt.set_native_definition(sort_nat::cnat(), "@id");
