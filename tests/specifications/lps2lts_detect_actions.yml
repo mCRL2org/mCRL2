@@ -20,6 +20,11 @@ tools:
     output: []
     args: ['--multiaction=a(1),c(1)|b']
     name: lps2lts
+  t4:
+    input: [l2]
+    output: []
+    args: ['--divergence', '--tau=b', '--multiaction=c(1)']
+    name: lps2lts
 
 result: |
-  result = sorted(t2.value['detected-actions']) == ['a(0)', 'a(1)', 'a(2)'] and sorted(t3.value['detected-actions']) == ['a(1)', 'b|c(1)']
+  result = sorted(t2.value['detected-actions']) == ['a(0)', 'a(1)', 'a(2)'] and sorted(t3.value['detected-actions']) == ['a(1)', 'b|c(1)'] and t4.value['detected-actions'] == ['b|c(1)']

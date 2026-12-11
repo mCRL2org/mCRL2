@@ -843,13 +843,14 @@ std::vector<std::string> load_trace_actions(const std::string& filename)
   return actions;
 }
 
-// Explores the LPS text with the options that lps2lts sets for --action=actions and
-// --multiaction=multiactions, and returns the reported actions, sorted. With max_traces > 0, as
-// with --trace, traces are saved to files starting with trace_prefix.
+// Explores the LPS text with the options that lps2lts sets for --action=actions,
+// --multiaction=multiactions and --tau=hidden, and returns the reported actions, sorted. With
+// max_traces > 0, as with --trace, traces are saved to files starting with trace_prefix.
 template<bool Timed>
 std::vector<std::string> detect_actions(std::string_view text,
   const std::set<std::string>& actions,
   const std::set<std::string>& multiactions,
+  const std::set<std::string>& hidden = {},
   const std::string& trace_prefix = "lps2lts_test",
   std::size_t max_traces = 0)
 {
@@ -870,6 +871,10 @@ std::vector<std::string> detect_actions(std::string_view text,
   for (const std::string& a: multiactions)
   {
     options.multiactions_to_detect.insert(lps::parse_multi_action(a, lpsspec.action_labels(), lpsspec.data()));
+  }
+  for (const std::string& a: hidden)
+  {
+    options.actions_internal_for_divergencies.insert(core::identifier_string(a));
   }
 
   detected_actions_recorder recorder;
@@ -938,6 +943,18 @@ BOOST_AUTO_TEST_CASE(test_detect_multiaction_tau)
   BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"tau"}) == std::vector<std::string>({"tau"}));
 }
 
+// With --tau, actions are hidden before they are compared, but the actual multi-action is reported.
+BOOST_AUTO_TEST_CASE(test_detect_actions_with_hidden_actions)
+{
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {"c"}, {}, {"b"}) == std::vector<std::string>({"b|c(1)"}));
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"c(1)"}, {"b"}) == std::vector<std::string>({"b|c(1)"}));
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {"tau"}, {}, {"b"}) == std::vector<std::string>({"tau"}));
+  BOOST_CHECK(
+    detect_actions<false>(detect_actions_spec, {"tau"}, {}, {"b", "c"}) == std::vector<std::string>({"b|c(1)", "tau"}));
+  BOOST_CHECK(
+    detect_actions<false>(detect_actions_spec, {}, {"tau"}, {"b", "c"}) == std::vector<std::string>({"b|c(1)", "tau"}));
+}
+
 // A transition that matches both an action and a multi-action is reported once.
 BOOST_AUTO_TEST_CASE(test_detect_action_and_multiaction)
 {
@@ -968,7 +985,7 @@ void check_multiaction_trace(std::string_view text,
   const std::string filename = prefix + "_act_0_" + multiaction + ".trc";
   std::remove(filename.c_str());
 
-  BOOST_CHECK(detect_actions<Timed>(text, {}, {multiaction}, prefix, 10).size() == 1);
+  BOOST_CHECK(detect_actions<Timed>(text, {}, {multiaction}, {}, prefix, 10).size() == 1);
   BOOST_CHECK(load_trace_actions(filename) == expected_actions);
 }
 

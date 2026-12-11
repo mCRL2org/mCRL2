@@ -16,8 +16,10 @@
 #include "mcrl2/lps/rewrite.h"
 #include "mcrl2/lts/trace.h"
 
+#include <algorithm>
 #include <atomic>
 #include <forward_list>
+#include <iterator>
 #include <vector>
 
 namespace mcrl2::lts 
@@ -178,6 +180,7 @@ class action_detector
   protected:
     const std::set<core::identifier_string>& m_action_names;
     std::set<lps::multi_action> m_multiactions; // without their time, which is not matched
+    const std::set<core::identifier_string>& m_hidden_action_names;
     trace_constructor<Explorer>& m_trace_constructor;
     const std::string& filename_prefix;
     std::vector<bool> summand_matches;
@@ -190,25 +193,45 @@ class action_detector
       return tau;
     }
 
-    // Returns a without its time.
-    static lps::multi_action untimed(const lps::multi_action& a)
+    bool is_hidden(const process::action& a) const
     {
-      return a.has_time() ? lps::multi_action(a.actions()) : a;
+      return utilities::detail::contains(m_hidden_action_names, a.label().name());
     }
 
-    // Returns true if the multi-action of the summand contains an action with one of the names, or is tau and
-    // tau is one of the names.
+    // Returns a without its time and without its hidden actions.
+    lps::multi_action visible_untimed(const lps::multi_action& a) const
+    {
+      if (m_hidden_action_names.empty())
+      {
+        return a.has_time() ? lps::multi_action(a.actions()) : a;
+      }
+      std::vector<process::action> visible;
+      std::copy_if(a.actions().begin(),
+        a.actions().end(),
+        std::back_inserter(visible),
+        [&](const process::action& a_i) { return !is_hidden(a_i); });
+      return lps::multi_action(process::action_list(visible.begin(), visible.end()));
+    }
+
+    // Returns true if the multi-action of the summand, after hiding, contains an action with one of the
+    // names, or is tau and tau is one of the names.
     bool match_action(const lps::action_summand& summand) const
     {
       using utilities::detail::contains;
+      bool all_hidden = true;
       for (const process::action& a: summand.multi_action().actions())
       {
+        if (is_hidden(a))
+        {
+          continue;
+        }
         if (contains(m_action_names, a.label().name()))
         {
           return true;
         }
+        all_hidden = false;
       }
-      return summand.multi_action().actions().empty() && contains(m_action_names, tau_name());
+      return all_hidden && contains(m_action_names, tau_name());
     }
 
     bool match_summand(std::size_t i) const
@@ -218,25 +241,26 @@ class action_detector
 
     bool match_multiaction(const lps::multi_action& a) const
     {
-      return !m_multiactions.empty() && utilities::detail::contains(m_multiactions, untimed(a));
+      return !m_multiactions.empty() && utilities::detail::contains(m_multiactions, visible_untimed(a));
     }
 
     std::string create_filename(const lps::multi_action& a)
     {
       using utilities::detail::contains;
       std::string filename = filename_prefix + "_act_" + std::to_string(m_trace_count++);
-      if (utilities::detail::contains(m_multiactions, untimed(a)))
+      const lps::multi_action visible = visible_untimed(a);
+      if (contains(m_multiactions, visible))
       {
-        filename += "_" + lps::pp(untimed(a));
+        filename += "_" + lps::pp(visible);
       }
-      for (const process::action& a_i: a.actions())
+      for (const process::action& a_i: visible.actions())
       {
-        if (utilities::detail::contains(m_action_names, a_i.label().name()))
+        if (contains(m_action_names, a_i.label().name()))
         {
           filename += "_" + core::pp(a_i.label().name());
         }
       }
-      if (a.actions().empty() && contains(m_action_names, tau_name()))
+      if (visible.actions().empty() && contains(m_action_names, tau_name()))
       {
         filename += "_" + core::pp(tau_name());
       }
@@ -245,18 +269,20 @@ class action_detector
     }
 
   public:
-    // Reports the transitions whose multi-action contains an action with one of the action names (where the name
-    // tau matches a multi-action without actions), or is one of the multi-actions, after rewriting them with
-    // rewr. Time is ignored.
+    // Reports the transitions whose multi-action, after hiding the actions with a hidden name, contains an action
+    // with one of the action names (where the name tau matches a multi-action without actions), or is one of
+    // the multi-actions, after rewriting them with rewr. Time is ignored.
     template<typename Specification>
     action_detector(const Specification& lpsspec,
       const data::rewriter& rewr,
       trace_constructor<Explorer>& trace_constructor_,
       const std::set<core::identifier_string>& action_names,
       const std::set<lps::multi_action>& multiactions,
+      const std::set<core::identifier_string>& hidden_action_names,
       const std::string& filename_prefix_,
       std::size_t max_trace_count)
       : m_action_names(action_names),
+        m_hidden_action_names(hidden_action_names),
         m_trace_constructor(trace_constructor_),
         filename_prefix(filename_prefix_),
         m_max_trace_count(max_trace_count)
@@ -759,6 +785,7 @@ struct state_space_generator
         m_trace_constructor,
         options.action_names_to_detect,
         options.multiactions_to_detect,
+        options.actions_internal_for_divergencies,
         options.trace_prefix,
         options.max_traces),
       m_deadlock_detector(m_trace_constructor, options.trace_prefix, options.max_traces),
