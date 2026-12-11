@@ -13,6 +13,7 @@
 #define MCRL2_LTS_STATE_SPACE_GENERATOR_H
 
 #include "mcrl2/lps/explorer.h"
+#include "mcrl2/lps/rewrite.h"
 #include "mcrl2/lts/trace.h"
 
 #include <atomic>
@@ -176,12 +177,18 @@ class action_detector
 {
   protected:
     const std::set<core::identifier_string>& m_action_names;
-    const std::set<lps::multi_action>& m_multiactions;
+    std::set<lps::multi_action> m_multiactions; // without their time, which is not matched
     trace_constructor<Explorer>& m_trace_constructor;
     const std::string& filename_prefix;
     std::vector<bool> summand_matches;
     std::size_t m_trace_count = 0;
     std::size_t m_max_trace_count;
+
+    // Returns a without its time.
+    static lps::multi_action untimed(const lps::multi_action& a)
+    {
+      return a.has_time() ? lps::multi_action(a.actions()) : a;
+    }
 
     bool match_action(const lps::action_summand& summand) const
     {
@@ -201,13 +208,18 @@ class action_detector
       return summand_matches[i];
     }
 
+    bool match_multiaction(const lps::multi_action& a) const
+    {
+      return !m_multiactions.empty() && utilities::detail::contains(m_multiactions, untimed(a));
+    }
+
     std::string create_filename(const lps::multi_action& a)
     {
       using utilities::detail::contains;
       std::string filename = filename_prefix + "_act_" + std::to_string(m_trace_count++);
-      if (utilities::detail::contains(m_multiactions, a))
+      if (utilities::detail::contains(m_multiactions, untimed(a)))
       {
-        filename += "_" + lps::pp(a);
+        filename += "_" + lps::pp(untimed(a));
       }
       for (const process::action& a_i: a.actions())
       {
@@ -221,22 +233,25 @@ class action_detector
     }
 
   public:
-    template <typename Specification>
-    action_detector(
-      const Specification& lpsspec,
+    // Reports the transitions whose multi-action contains an action with one of the action names, or is one
+    // of the multi-actions, after rewriting them with rewr. Time is ignored.
+    template<typename Specification>
+    action_detector(const Specification& lpsspec,
+      const data::rewriter& rewr,
       trace_constructor<Explorer>& trace_constructor_,
       const std::set<core::identifier_string>& action_names,
       const std::set<lps::multi_action>& multiactions,
       const std::string& filename_prefix_,
-      std::size_t max_trace_count
-    )
+      std::size_t max_trace_count)
       : m_action_names(action_names),
-        m_multiactions(multiactions),
         m_trace_constructor(trace_constructor_),
         filename_prefix(filename_prefix_),
         m_max_trace_count(max_trace_count)
     {
-      using utilities::detail::contains;
+      for (const lps::multi_action& a: multiactions)
+      {
+        m_multiactions.insert(lps::rewrite(lps::multi_action(a.actions()), rewr));
+      }
       const auto& summands = lpsspec.process().action_summands();
       summand_matches.reserve(summands.size());
       for (const auto& summand: summands)
@@ -252,8 +267,7 @@ class action_detector
 
     bool detect_action(const lps::state& s0, std::size_t s0_index, const lps::multi_action& a, const lps::state& s1, std::size_t summand_index)
     {
-      using utilities::detail::contains;
-      if (!match_summand(summand_index))
+      if (!match_summand(summand_index) && !match_multiaction(a))
       {
         return false;
       }
@@ -728,6 +742,7 @@ struct state_space_generator
       explorer(explorer_),
       m_trace_constructor(explorer),
       m_action_detector(lpsspec,
+        explorer.get_rewriter(),
         m_trace_constructor,
         options.action_names_to_detect,
         options.multiactions_to_detect,

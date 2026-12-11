@@ -28,7 +28,12 @@ The labelled transition systems can be inspected using graphical tools like :ref
 transition systems can be reduced modulo behavioural equivalences. Other tools allow to compare
 labelled transition systems :ref:`tool-ltsconvert`, verify modal formulas :ref:`tool-lts2pbes`, etc.
 
-There are options to search for particular action labels, multi-actions with data, deadlocks and livelocks.
+There are options to search for particular action labels (--action), multi-actions with data (--multiaction),
+deadlocks, nondeterminism and livelocks. The option --action reports every transition with an action with one of
+the given names, whatever its data parameters. The option --multiaction only reports transitions labelled with
+exactly one of the given multi-actions, including the data parameters but ignoring time; for instance
+--multiaction='error(1)' reports error(1) but not error(2) or error(1)|b.
+
 The --trace option instructs the tool to save (a limited number) of traces to such states. Only one trace
 per state is saved. If the trace count is reached lps2lts stops. As a typical example, searching for an
 error action, saving one state and stop, can be done as follows::

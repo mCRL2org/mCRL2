@@ -85,11 +85,13 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
                    "report actions in the transition system that occur in the "
                    "comma-separated list of action names NAMES. The flag --trace can be used to generate traces to these actions.",
                    'a');
-      desc.add_option("multiaction", utilities::make_mandatory_argument("NAMES"),
-                 "report occurrences of multi-actions in the transition system that occur in "
-                 "the comma-separated list of actions NAMES. Works like --action, except that multi-actions "
-                 "are matched exactly, including data parameters. The flag --trace can be used to generate traces "
-                 "to these multi-actions.", 'm');
+      desc.add_option("multiaction",
+        utilities::make_mandatory_argument("MULTIACTIONS"),
+        "report transitions labelled with one of the multi-actions in the comma-separated list "
+        "MULTIACTIONS, e.g. 'a(1),b|c(true)'. Works like --action, except that multi-actions "
+        "are matched exactly, including data parameters but ignoring time. The flag --trace can be used "
+        "to generate traces to these multi-actions.",
+        'm');
       desc.add_hidden_option("error-trace",
                  "if an error occurs during exploration, save a trace to the state that could "
                  "not be explored.");
@@ -366,7 +368,10 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
 #endif
                              )
     {
-      data::rewriter rewr = lps::construct_rewriter(lpsspec, options.rewrite_strategy, options.remove_unused_rewrite_rules);
+      data::rewriter rewr = lps::construct_rewriter(lpsspec,
+        options.rewrite_strategy,
+        options.remove_unused_rewrite_rules,
+        lps::find_function_symbols(options.multiactions_to_detect));
       lps::explorer<Stochastic, Timed, Specification> explorer(lpsspec,
                                                                options,
                                                                rewr

@@ -18,10 +18,15 @@
 
 #include "mcrl2/data/detail/rewrite_strategies.h"
 #include "mcrl2/lps/is_stochastic.h"
+#include "mcrl2/lps/parse.h"
 #include "mcrl2/lts/state_space_generator.h"
 #include "mcrl2/lts/stochastic_lts_builder.h"
 #include "mcrl2/utilities/configuration.h"
+#include "mcrl2/utilities/logger.h"
 #include "mcrl2/utilities/test_utilities.h"
+
+#include <algorithm>
+#include <regex>
 
 using namespace mcrl2;
 using namespace mcrl2::lps;
@@ -773,4 +778,194 @@ BOOST_AUTO_TEST_CASE(test_whether_action_a_b_and_b_a_are_the_same)   // Related 
   check_lps2lts_specification(spec, 1, 2, 2);
 }
 
+// Records the actions that the state space generator reports as detected, i.e. its messages
+// "Action '<multi-action>' found".
+class detected_actions_recorder : public log::output_policy
+{
+public:
+  std::vector<std::string> actions;
 
+  detected_actions_recorder()
+  {
+    log::logger::register_output_policy(*this);
+  }
+
+  detected_actions_recorder(const detected_actions_recorder&) = delete;
+  detected_actions_recorder& operator=(const detected_actions_recorder&) = delete;
+
+  ~detected_actions_recorder() override
+  {
+    log::logger::unregister_output_policy(*this);
+  }
+
+  void output(log::log_level_t /* level */,
+    time_t /* timestamp */,
+    const std::string& msg,
+    bool /* print_time_information */) override
+  {
+    static const std::regex detected("Action '(.*)' found");
+    std::smatch match;
+    if (std::regex_search(msg, match, detected))
+    {
+      actions.push_back(match.str(1));
+    }
+  }
+};
+
+// Generates the state space of the LPS without saving it, as lps2lts does without output file.
+template<bool Timed>
+void explore(const lps::specification& lpsspec, const lps::explorer_options& options)
+{
+  data::rewriter rewr = lps::construct_rewriter(lpsspec,
+    options.rewrite_strategy,
+    options.remove_unused_rewrite_rules,
+    lps::find_function_symbols(options.multiactions_to_detect));
+  lps::explorer<false, Timed, lps::specification> explorer(lpsspec, options, rewr);
+  lts::state_space_generator<false, Timed, lps::specification> generator(lpsspec, options, explorer);
+  std::unique_ptr<lts::lts_builder> builder = lts::create_lts_builder(lpsspec, options, lts::lts_type::lts_none);
+  BOOST_CHECK(generator.explore(*builder));
+}
+
+// Returns the actions of the trace saved in the file, and removes the file.
+std::vector<std::string> load_trace_actions(const std::string& filename)
+{
+  std::ifstream file(filename);
+  BOOST_REQUIRE_MESSAGE(file.good(), "No trace saved to " + filename);
+  file.close();
+  lts::trace tr(filename);
+  std::vector<std::string> actions;
+  for (std::size_t i = 0; i < tr.number_of_actions(); ++i)
+  {
+    tr.set_position(i);
+    actions.push_back(lps::pp(tr.current_action()));
+  }
+  std::remove(filename.c_str());
+  return actions;
+}
+
+// Explores the LPS text with the options that lps2lts sets for --action=actions and
+// --multiaction=multiactions, and returns the reported actions, sorted. With max_traces > 0, as
+// with --trace, traces are saved to files starting with trace_prefix.
+template<bool Timed>
+std::vector<std::string> detect_actions(std::string_view text,
+  const std::set<std::string>& actions,
+  const std::set<std::string>& multiactions,
+  const std::string& trace_prefix = "lps2lts_test",
+  std::size_t max_traces = 0)
+{
+  const lps::specification lpsspec = lps::parse_linear_process_specification(std::string(text));
+  BOOST_REQUIRE_EQUAL(lpsspec.process().has_time(), Timed);
+
+  lps::explorer_options options;
+  options.search_strategy = lps::exploration_strategy::es_breadth;
+  options.remove_unused_rewrite_rules = true;
+  options.rewrite_actions = true;
+  options.trace_prefix = trace_prefix;
+  options.max_traces = max_traces;
+  options.generate_traces = max_traces > 0;
+  for (const std::string& a: actions)
+  {
+    options.action_names_to_detect.insert(core::identifier_string(a));
+  }
+  for (const std::string& a: multiactions)
+  {
+    options.multiactions_to_detect.insert(lps::parse_multi_action(a, lpsspec.action_labels(), lpsspec.data()));
+  }
+
+  detected_actions_recorder recorder;
+  explore<Timed>(lpsspec, options);
+
+  std::vector<std::string> result = recorder.actions;
+  std::sort(result.begin(), result.end());
+  return result;
+}
+
+constexpr std::string_view detect_actions_spec("act a: Nat;\n"
+                                               "    b;\n"
+                                               "    c: Nat;\n"
+                                               "proc P(n: Nat) = (n < 3) -> a(n) . P(n + 1)\n"
+                                               "               + (n == 1) -> b|c(n) . P(n)\n"
+                                               "               + (n == 3) -> tau . P(0);\n"
+                                               "init P(0);\n");
+
+BOOST_AUTO_TEST_CASE(test_detect_action)
+{
+  BOOST_CHECK(
+    detect_actions<false>(detect_actions_spec, {"a"}, {}) == std::vector<std::string>({"a(0)", "a(1)", "a(2)"}));
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {"c"}, {}) == std::vector<std::string>({"b|c(1)"}));
+}
+
+// A multi-action is matched exactly, including its data parameters.
+BOOST_AUTO_TEST_CASE(test_detect_multiaction)
+{
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"a(1)"}) == std::vector<std::string>({"a(1)"}));
+  BOOST_CHECK(
+    detect_actions<false>(detect_actions_spec, {}, {"a(0)", "a(2)"}) == std::vector<std::string>({"a(0)", "a(2)"}));
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"a(7)"}).empty());
+}
+
+// The data of a multi-action are rewritten before they are compared, also if they contain functions that do not
+// occur in the specification.
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_rewritten)
+{
+  constexpr std::string_view text("act a: Nat;\n"
+                                  "    r: Real;\n"
+                                  "proc P(n: Nat) = (n == 0) -> a(2) . P(1)\n"
+                                  "               + (n == 1) -> r(n) . P(2);\n"
+                                  "init P(0);\n");
+  BOOST_CHECK(detect_actions<false>(text, {}, {"a(1 + 1)"}) == std::vector<std::string>({"a(2)"}));
+  BOOST_CHECK(detect_actions<false>(text, {}, {"r(2 / 2)"}) == std::vector<std::string>({"r(1)"}));
+}
+
+// Only the multi-action as a whole matches, regardless of the order of its actions.
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_with_several_actions)
+{
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"b|c(1)"}) == std::vector<std::string>({"b|c(1)"}));
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"c(1)|b"}) == std::vector<std::string>({"b|c(1)"}));
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"b"}).empty());
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"c(1)"}).empty());
+}
+
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_tau)
+{
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"tau"}) == std::vector<std::string>({"tau"}));
+}
+
+// A transition that matches both an action and a multi-action is reported once.
+BOOST_AUTO_TEST_CASE(test_detect_action_and_multiaction)
+{
+  BOOST_CHECK(
+    detect_actions<false>(detect_actions_spec, {"b"}, {"a(1)"}) == std::vector<std::string>({"a(1)", "b|c(1)"}));
+  BOOST_CHECK(
+    detect_actions<false>(detect_actions_spec, {"a"}, {"a(1)"}) == std::vector<std::string>({"a(0)", "a(1)", "a(2)"}));
+}
+
+constexpr std::string_view detect_actions_timed_spec("act a: Nat;\n"
+                                                     "proc P(n: Nat) = (n == 0) -> a(0) @ 1 . P(1)\n"
+                                                     "               + (n == 1) -> a(1) @ 2 . P(2);\n"
+                                                     "init P(0);\n");
+
+// The time of a transition is not part of the match.
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_timed)
+{
+  BOOST_CHECK(detect_actions<true>(detect_actions_timed_spec, {}, {"a(1)"}) == std::vector<std::string>({"a(1) @ 2"}));
+}
+
+// Checks that detecting the multi-action in the LPS text saves one trace, with the expected actions.
+template<bool Timed>
+void check_multiaction_trace(std::string_view text,
+  const std::string& multiaction,
+  const std::string& prefix,
+  const std::vector<std::string>& expected_actions)
+{
+  const std::string filename = prefix + "_act_0_" + multiaction + ".trc";
+  std::remove(filename.c_str());
+
+  BOOST_CHECK(detect_actions<Timed>(text, {}, {multiaction}, prefix, 10).size() == 1);
+  BOOST_CHECK(load_trace_actions(filename) == expected_actions);
+}
+
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_trace)
+{
+  check_multiaction_trace<false>(detect_actions_spec, "a(1)", "test_detect_multiaction_trace", {"a(0)", "a(1)"});
+}
