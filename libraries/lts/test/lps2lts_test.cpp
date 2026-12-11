@@ -867,8 +867,7 @@ BOOST_AUTO_TEST_CASE(test_divergence_detection_keeps_an_earlier_abort)
   for (bool dfs_recursive: {false, true})
   {
     lps::explorer_options options = divergence_test_options(dfs_recursive);
-    options.detect_action = true;
-    options.trace_actions.insert(core::identifier_string("c"));
+    options.action_names_to_detect.insert(core::identifier_string("c"));
     options.generate_traces = true;
     options.max_traces = 1;
     lts::lts_aut_t result = generate_aut(spec, options);
