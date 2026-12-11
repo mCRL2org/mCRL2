@@ -1002,6 +1002,17 @@ BOOST_AUTO_TEST_CASE(test_detect_multiaction_timed_trace)
     {"a(0) @ 1", "a(1) @ 2"});
 }
 
+// The multi-action in the name of a trace file only contains characters that can be used in file names.
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_trace_filename)
+{
+  const std::string prefix = "test_detect_multiaction_trace_filename";
+  const std::string filename = prefix + "_act_0_b_c(1).trc";
+  std::remove(filename.c_str());
+
+  BOOST_CHECK(detect_actions<false>(detect_actions_spec, {}, {"b|c(1)"}, {}, prefix, 10).size() == 1);
+  BOOST_CHECK(load_trace_actions(filename) == std::vector<std::string>({"a(0)", "b|c(1)"}));
+}
+
 // The loop trace of a divergence runs from the divergent state through the loop of internal transitions, also
 // if there is a visible transition between two of its states.
 BOOST_AUTO_TEST_CASE(test_divergence_traces)

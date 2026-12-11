@@ -15,6 +15,7 @@
 #include "mcrl2/lps/explorer.h"
 #include "mcrl2/lps/rewrite.h"
 #include "mcrl2/lts/trace.h"
+#include "mcrl2/utilities/file_utility.h"
 
 #include <algorithm>
 #include <atomic>
@@ -257,25 +258,25 @@ class action_detector
     std::string create_filename(const lps::multi_action& a)
     {
       using utilities::detail::contains;
-      std::string filename = filename_prefix + "_act_" + std::to_string(m_trace_count++);
+      std::string suffix;
       const lps::multi_action visible = visible_untimed(a);
       if (contains(m_multiactions, visible))
       {
-        filename += "_" + lps::pp(visible);
+        suffix += "_" + lps::pp(visible);
       }
       for (const process::action& a_i: visible.actions())
       {
         if (contains(m_action_names, a_i.label().name()))
         {
-          filename += "_" + core::pp(a_i.label().name());
+          suffix += "_" + core::pp(a_i.label().name());
         }
       }
       if (visible.actions().empty() && contains(m_action_names, tau_name()))
       {
-        filename += "_" + core::pp(tau_name());
+        suffix += "_" + core::pp(tau_name());
       }
-      filename = filename + ".trc";
-      return filename;
+      return filename_prefix + "_act_" + std::to_string(m_trace_count++) + utilities::sanitize_file_name(suffix)
+             + ".trc";
     }
 
   public:
