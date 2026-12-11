@@ -93,8 +93,15 @@ static std::pair<bool, double> solve(const pbes_system::pbes& p, const pbes_syst
   {
     return {sylvan::ldds::includes(reach.partial_solution().winning[0], reach.initial_state()), sylvan::ldds::satcount(reach.V())};
   }
-  pbes_system::symbolic_parity_game G(reach.pbes(), reach.summand_groups(), reach.data_index(), reach.propvar_level(), reach.V(),
-                                      options.no_relprod, options.chaining, options.compute_strategy);
+  pbes_system::symbolic_parity_game G(reach.pbes(),
+    reach.summand_groups(),
+    reach.data_index(),
+    reach.propvar_level(),
+    reach.V(),
+    options.no_relprod,
+    options.chaining,
+    options.compute_strategy,
+    options.strategy_repr);
   pbes_system::symbolic_pbessolve_algorithm solver(G, options.check_strategy, options.compute_strategy);
   auto [result, solution] = solver.solve(reach.initial_state(), reach.V(), reach.deadlocks(), reach.partial_solution());
   return {result, sylvan::ldds::satcount(reach.V())};

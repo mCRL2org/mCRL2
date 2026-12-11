@@ -65,6 +65,7 @@ struct symbolic_reachability_options: public symbolic::symbolic_reachability_opt
   bool naive_counter_example_instantiation = false;
   bool determinize_strategy = true; // keep a single strategy successor per vertex of the winner
                                     // during the second (evidence) instantiation
+  strategy_representation strategy_repr = strategy_representation::relation; // how strategies are stored
   std::size_t solve_strategy = 0;
   std::size_t split_conditions = 0;
   std::string srf;
@@ -76,6 +77,7 @@ std::ostream& operator<<(std::ostream& out, const symbolic_reachability_options&
   out << static_cast<const symbolic::symbolic_reachability_options&>(options);
   out << "solve_strategy = " << options.solve_strategy << std::endl;
   out << "determinize_strategy = " << std::boolalpha << options.determinize_strategy << std::endl;
+  out << "strategy_representation = " << options.strategy_repr << std::endl;
   out << "split_conditions = " << options.split_conditions << std::endl;
   out << "total = " << std::boolalpha << options.make_total << std::endl;
   return out;
@@ -670,7 +672,7 @@ class pbesreach_algorithm
     /// \returns Partial solution that has been computed during reachability
     virtual symbolic_solution_t partial_solution() const
     {
-      return symbolic_solution_t(m_options.compute_strategy);
+      return symbolic_solution_t(m_options.compute_strategy, m_options.strategy_repr);
     }
 
     std::vector<symbolic::summand_group> summand_groups() const

@@ -27,7 +27,7 @@ public:
 
   pbesreach_algorithm_partial(const srf_pbes& pbesspec, const symbolic_reachability_options& options_)
     : pbesreach_algorithm(pbesspec, options_),
-    m_partial_solution(symbolic_solution_t(options_.compute_strategy))
+      m_partial_solution(symbolic_solution_t(options_.compute_strategy, options_.strategy_repr))
   {}
 
   void on_end_while_loop() override
@@ -48,7 +48,8 @@ public:
         V,
         m_options.no_relprod,
         m_options.chaining,
-        m_options.compute_strategy);
+        m_options.compute_strategy,
+        m_options.strategy_repr);
       G.print_information();
       symbolic_pbessolve_algorithm solver(G, false, m_options.compute_strategy);
 

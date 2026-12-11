@@ -29,6 +29,7 @@
 #include "mcrl2/pbes/srf_pbes.h"
 #include "mcrl2/pbes/structure_graph_io.h"
 #include "mcrl2/pbes/symbolic_pbessolve.h"
+#include "mcrl2/pbes/symbolic_strategy.h"
 #include "mcrl2/pbes/unify_parameters.h"
 #include "mcrl2/utilities/exception.h"
 #include "mcrl2/utilities/execution_timer.h"
@@ -114,22 +115,6 @@ inline bool vertex_cube(const propositional_variable_instantiation& X,
   return true;
 }
 
-/// \brief Interleaves the cubes of two vertices into the cube for the edge between them, i.e.
-///        [X_cube[0], Y_cube[0], X_cube[1], Y_cube[1], ...], which is the encoding that pbesreach
-///        uses for the edge relation and hence for the strategy.
-inline void interleave(const std::vector<std::uint32_t>& X_cube,
-  const std::vector<std::uint32_t>& Y_cube,
-  std::vector<std::uint32_t>& cube)
-{
-  assert(X_cube.size() == Y_cube.size());
-  cube.clear();
-  for (std::size_t i = 0; i < X_cube.size(); ++i)
-  {
-    cube.emplace_back(X_cube[i]);
-    cube.emplace_back(Y_cube[i]);
-  }
-}
-
 } // namespace detail
 
 class pbesinst_symbolic_counter_example_structure_graph_algorithm : public pbesinst_structure_graph_algorithm
@@ -143,7 +128,7 @@ public:
     const std::vector<symbolic::data_expression_index>& _data_index,
     const std::vector<std::size_t>& _variable_order,
     const sylvan::ldds::ldd& Valpha_,
-    const sylvan::ldds::ldd& S,
+    const symbolic_strategy& S,
     bool _determinize_strategy = true,
     std::optional<data::rewriter> rewriter = std::nullopt)
     : pbesinst_structure_graph_algorithm(options, p, G, rewriter),
@@ -254,7 +239,7 @@ public:
 
 private:
   bool alpha;
-  sylvan::ldds::ldd strategy;
+  symbolic_strategy_lookup strategy;
   sylvan::ldds::ldd Valpha;
   bool determinize_strategy;
   const std::vector<symbolic::data_expression_index>& data_index;
@@ -332,13 +317,11 @@ private:
   /// Removes PBES expressions that are irrelevant w.r.t the given strategy
   struct rewrite_star_substitution
   {
-    mutable std::vector<std::uint32_t> singleton;
     mutable std::vector<std::uint32_t> Y_cube;
 
     const std::vector<symbolic::data_expression_index>& data_index;
     const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map;
     const std::vector<std::size_t>& variable_order;
-    const sylvan::ldds::ldd& strategy;
     const sylvan::ldds::ldd& Valpha;
     const propositional_variable_instantiation& X;
     const bool alpha;
@@ -350,18 +333,18 @@ private:
     bool m_X_is_counter_example; // X is a counter example equation, i.e. in L
     bool m_X_known; // X was resolved to a vertex of the symbolic game
     bool m_X_is_alpha;
+    strategy_successors m_successors; // the successors of X allowed by the strategy, if X is of player alpha
 
     rewrite_star_substitution(const std::vector<symbolic::data_expression_index>& data_index,
       const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map,
       const std::vector<std::size_t>& variable_order,
-      const sylvan::ldds::ldd& strategy,
+      const symbolic_strategy_lookup& strategy,
       const sylvan::ldds::ldd& Valpha,
       const propositional_variable_instantiation& X,
       bool alpha)
       : data_index(data_index),
         propvar_map(propvar_map),
         variable_order(variable_order),
-        strategy(strategy),
         Valpha(Valpha),
         X(X),
         alpha(alpha)
@@ -373,6 +356,10 @@ private:
       m_X_is_counter_example = mcrl2::pbes_system::detail::is_counter_example_name(X.name());
       m_X_known = !m_X_is_counter_example && detail::vertex_cube(X, data_index, propvar_map, variable_order, m_X_cube);
       m_X_is_alpha = m_X_known && sylvan::ldds::member_cube(Valpha, m_X_cube);
+      if (m_X_is_alpha)
+      {
+        m_successors = strategy.successors(m_X_cube);
+      }
     }
 
     pbes_expression operator()(const propositional_variable_instantiation& Y) const
@@ -414,8 +401,7 @@ private:
         bool in_strategy = false;
         if (detail::vertex_cube(Y, data_index, propvar_map, variable_order, Y_cube))
         {
-          detail::interleave(m_X_cube, Y_cube, singleton);
-          in_strategy = sylvan::ldds::member_cube(strategy, singleton);
+          in_strategy = m_successors.contains(Y_cube);
         }
 
         if (in_strategy)
@@ -557,6 +543,16 @@ protected:
       "Write the strategy-guided structure graph to NAME in binary format. Forces the second instantiation "
       "even when the PBES has no counter example information.");
 
+    desc.add_option("strategy-representation",
+      utilities::make_enum_argument<strategy_representation>("REPR")
+        .add_value_desc(strategy_representation::relation,
+          "a relation of (vertex, successor) pairs, the union of the products of the layers",
+          true)
+        .add_value_desc(strategy_representation::layers,
+          "a list of layers (S, T) with disjoint sets S: a vertex in S may move to a successor in T"),
+      "Represent the strategies that are computed for counter examples, evidence and --check-strategy as REPR. "
+      "With layers, --check-strategy checks that the sets S are disjoint and converts the strategy into a "
+      "relation.");
     desc.add_hidden_option("aggressive", "apply on-the-fly solving after every iteration to detect bugs");
     desc.add_hidden_option("check-strategy", "do a sanity check on the computed strategy", 'y');
     desc.add_hidden_option("no-remove-unused-rewrite-rules", "do not remove unused rewrite rules. ", 'u');
@@ -635,6 +631,7 @@ protected:
     options.reset_parameters = parser.has_option("reset");
     options.naive_counter_example_instantiation = parser.has_option("naive-counter-example-instantiation");
     options.determinize_strategy = !parser.has_option("no-determinize-strategy");
+    options.strategy_repr = parser.option_argument_as<strategy_representation>("strategy-representation");
     if (!options.make_total)
     {
       options.detect_deadlocks = true; // This is a required setting if the pbes is not total.
@@ -874,7 +871,8 @@ void solve(pbes_system::pbes pbesspec,
             reach.V(),
             options_.no_relprod,
             options_.chaining,
-            options_.compute_strategy);
+            options_.compute_strategy,
+            options_.strategy_repr);
           G.print_information();
           pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy, options_.compute_strategy);
 
@@ -922,7 +920,8 @@ void solve(pbes_system::pbes pbesspec,
         V,
         options_.no_relprod,
         options_.chaining,
-        options_.compute_strategy);
+        options_.compute_strategy,
+        options_.strategy_repr);
       G.print_information();
       pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy, options_.compute_strategy);
 
@@ -930,7 +929,7 @@ void solve(pbes_system::pbes pbesspec,
       // Solve the remainder of the partially solved game.
       bool solution_found = false;
       bool result;
-      symbolic_solution_t solution(true);
+      symbolic_solution_t solution(true, options_.strategy_repr);
       if (reach.I() == empty_set())
       {
         std::tie(result, solution)
@@ -988,6 +987,13 @@ void solve(pbes_system::pbes pbesspec,
         {
           throw mcrl2::runtime_error("Expected strategies to be computed, but they were not.");
         }
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+        const symbolic_strategy& winning_strategy = result ? *solution.strategy[0] : *solution.strategy[1];
+        mCRL2log(log::log_level_t::verbose) << "Strategy of the winner: "
+                                            << (options_.strategy_repr == strategy_representation::layers
+                                                   ? std::to_string(winning_strategy.layers().size()) + " layers with "
+                                                   : std::string("a relation with "))
+                                            << winning_strategy.nodecount() << " LDD nodes" << std::endl;
 
         PbesInstAlgorithm second_instantiate(SG,
           pbessolve_options,
@@ -997,8 +1003,7 @@ void solve(pbes_system::pbes pbesspec,
           reach.data_index(),
           reach.variable_order(),
           G.players(V)[result ? 0 : 1],
-          (result ? *solution.strategy[0] : *solution.strategy[1])
-            .relation(), // NOLINT(bugprone-unchecked-optional-access)
+          winning_strategy,
           options_.determinize_strategy,
           reach.rewriter());
 

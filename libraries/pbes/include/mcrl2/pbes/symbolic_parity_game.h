@@ -295,6 +295,7 @@ class symbolic_parity_game
     bool m_no_relprod = false;
     bool m_chaining = false;
     bool m_compute_strategy = false;
+    strategy_representation m_strategy_representation = strategy_representation::relation;
     bool m_parallel_groups = lace_workers() > 1; // apply the relations of the summand groups in parallel (not with chaining)
 
     const std::vector<symbolic::data_expression_index>& m_data_index; // for debugging only
@@ -312,11 +313,13 @@ class symbolic_parity_game
       const ldd& V,
       bool no_relprod,
       bool chaining,
-      bool strategy)
+      bool strategy,
+      strategy_representation representation)
       : m_summand_groups(summand_groups),
         m_no_relprod(no_relprod),
         m_chaining(chaining),
         m_compute_strategy(strategy),
+        m_strategy_representation(representation),
         m_data_index(data_index),
         m_all_nodes(V)
     {
@@ -366,11 +369,13 @@ class symbolic_parity_game
       const std::vector<ldd>& prio,
       bool no_relprod,
       bool chaining,
-      bool strategy)
+      bool strategy,
+      strategy_representation representation)
       : m_summand_groups(summand_groups),
         m_no_relprod(no_relprod),
         m_chaining(chaining),
         m_compute_strategy(strategy),
+        m_strategy_representation(representation),
         m_data_index(data_index),
         m_all_nodes(V)
     {
@@ -412,13 +417,28 @@ class symbolic_parity_game
     /// \returns A string representing the given strategy in human readable form.
     std::string print_strategy(const symbolic_strategy& S) const
     {
-      return print_strategy(S.relation());
+      if (S.representation() == strategy_representation::relation)
+      {
+        return print_strategy(S.relation());
+      }
+      std::vector<std::string> layers;
+      for (const symbolic_strategy::layer& l: S.layers())
+      {
+        layers.push_back(print_nodes(l.first) + " -> " + print_nodes(l.second));
+      }
+      return "[" + utilities::string_join(layers, ", ") + "]";
     }
 
     /// \returns An empty strategy if strategies are computed, and std::nullopt otherwise.
     std::optional<symbolic_strategy> empty_strategy() const
     {
-      return m_compute_strategy ? std::optional<symbolic_strategy>(symbolic_strategy()) : std::nullopt;
+      return m_compute_strategy ? std::optional<symbolic_strategy>(symbolic_strategy(m_strategy_representation))
+                                : std::nullopt;
+    }
+
+    strategy_representation representation() const
+    {
+      return m_strategy_representation;
     }
 
     /// \returns A string representing the graph restricted to V.
@@ -830,16 +850,15 @@ class symbolic_parity_game
         prio[p] = vertices;
       }
 
-      symbolic_parity_game result(
-        summand_groups,
+      symbolic_parity_game result(summand_groups,
         m_data_index,
         m_all_nodes,
         m_V[0],
         prio,
         m_no_relprod,
         m_chaining,
-        m_compute_strategy
-      );
+        m_compute_strategy,
+        m_strategy_representation);
       return result;
     }
 
