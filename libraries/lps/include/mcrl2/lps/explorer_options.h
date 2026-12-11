@@ -37,7 +37,6 @@ struct explorer_options
   bool detect_deadlock = false;
   bool detect_nondeterminism = false;
   bool detect_divergence = false;
-  bool detect_action = false;
   bool check_probabilities = false;
   bool save_error_trace = false;
   bool generate_traces = false;
@@ -53,8 +52,10 @@ struct explorer_options
   std::size_t highway_todo_max = std::numeric_limits<std::size_t>::max();
   std::size_t number_of_threads = 1;
   std::string trace_prefix;
-  std::set<core::identifier_string> trace_actions;
-  std::set<lps::multi_action> trace_multiactions;
+  // Transitions with an action with one of these names, or with exactly one of these multi-actions,
+  // ignoring time, are reported.
+  std::set<core::identifier_string> action_names_to_detect;
+  std::set<lps::multi_action> multiactions_to_detect;
   std::set<core::identifier_string> actions_internal_for_divergencies;
   std::string confluence_action = "ctau";
 
@@ -91,7 +92,6 @@ std::ostream& operator<<(std::ostream& out, const explorer_options& options)
   out << "detect-deadlock = " << std::boolalpha << options.detect_deadlock << std::endl;
   out << "detect-nondeterminism = " << std::boolalpha << options.detect_nondeterminism << std::endl;
   out << "detect-divergence = " << std::boolalpha << options.detect_divergence << std::endl;
-  out << "detect-action = " << std::boolalpha << options.detect_action << std::endl;
   out << "discard-lts-state-labels = " << std::boolalpha << options.discard_lts_state_labels << std::endl;
   out << "save-error-trace = " << std::boolalpha << options.save_error_trace << std::endl;
   out << "generate-traces = " << std::boolalpha << options.generate_traces << std::endl;
@@ -103,8 +103,8 @@ std::ostream& operator<<(std::ostream& out, const explorer_options& options)
   out << "todo-max = " << options.highway_todo_max << std::endl;
   out << "threads = " << options.number_of_threads << std::endl;
   out << "trace-prefix = " << options.trace_prefix << std::endl;
-  out << "trace-actions = " << core::detail::print_set(options.trace_actions) << std::endl;
-  out << "trace-multiactions = " << core::detail::print_set(options.trace_multiactions) << std::endl;
+  out << "action-names-to-detect = " << core::detail::print_set(options.action_names_to_detect) << std::endl;
+  out << "multiactions-to-detect = " << core::detail::print_set(options.multiactions_to_detect) << std::endl;
   out << "actions-internal-for-divergencies = " << core::detail::print_set(options.actions_internal_for_divergencies) << std::endl;
   return out;
 }

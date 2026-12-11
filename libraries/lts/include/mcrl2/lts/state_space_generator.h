@@ -175,8 +175,8 @@ template <typename Explorer>
 class action_detector
 {
   protected:
-    const std::set<core::identifier_string>& trace_actions;
-    const std::set<lps::multi_action>& trace_multiactions;
+    const std::set<core::identifier_string>& m_action_names;
+    const std::set<lps::multi_action>& m_multiactions;
     trace_constructor<Explorer>& m_trace_constructor;
     const std::string& filename_prefix;
     std::vector<bool> summand_matches;
@@ -188,7 +188,7 @@ class action_detector
       using utilities::detail::contains;
       for (const process::action& a: summand.multi_action().actions())
       {
-        if (contains(trace_actions, a.label().name()))
+        if (contains(m_action_names, a.label().name()))
         {
           return true;
         }
@@ -205,13 +205,13 @@ class action_detector
     {
       using utilities::detail::contains;
       std::string filename = filename_prefix + "_act_" + std::to_string(m_trace_count++);
-      if (utilities::detail::contains(trace_multiactions, a))
+      if (utilities::detail::contains(m_multiactions, a))
       {
         filename += "_" + lps::pp(a);
       }
       for (const process::action& a_i: a.actions())
       {
-        if (utilities::detail::contains(trace_actions, a_i.label().name()))
+        if (utilities::detail::contains(m_action_names, a_i.label().name()))
         {
           filename += "_" + core::pp(a_i.label().name());
         }
@@ -225,13 +225,13 @@ class action_detector
     action_detector(
       const Specification& lpsspec,
       trace_constructor<Explorer>& trace_constructor_,
-      const std::set<core::identifier_string>& trace_actions_,
-      const std::set<lps::multi_action>& trace_multiactions_,
+      const std::set<core::identifier_string>& action_names,
+      const std::set<lps::multi_action>& multiactions,
       const std::string& filename_prefix_,
       std::size_t max_trace_count
     )
-      : trace_actions(trace_actions_),
-        trace_multiactions(trace_multiactions_),
+      : m_action_names(action_names),
+        m_multiactions(multiactions),
         m_trace_constructor(trace_constructor_),
         filename_prefix(filename_prefix_),
         m_max_trace_count(max_trace_count)
@@ -243,6 +243,11 @@ class action_detector
       {
         summand_matches.push_back(match_action(summand));
       }
+    }
+
+    bool is_enabled() const
+    {
+      return !m_action_names.empty() || !m_multiactions.empty();
     }
 
     bool detect_action(const lps::state& s0, std::size_t s0_index, const lps::multi_action& a, const lps::state& s1, std::size_t summand_index)
@@ -722,7 +727,12 @@ struct state_space_generator
     : options(options_),
       explorer(explorer_),
       m_trace_constructor(explorer),
-      m_action_detector(lpsspec, m_trace_constructor, options.trace_actions, options.trace_multiactions, options.trace_prefix, options.max_traces),
+      m_action_detector(lpsspec,
+        m_trace_constructor,
+        options.action_names_to_detect,
+        options.multiactions_to_detect,
+        options.trace_prefix,
+        options.max_traces),
       m_deadlock_detector(m_trace_constructor, options.trace_prefix, options.max_traces),
       m_nondeterminism_detector(m_trace_constructor, options.trace_prefix, options.number_of_threads, options.max_traces),
       m_progress_monitor(options.search_strategy, options.number_of_threads, options.suppress_progress_messages)
@@ -806,7 +816,7 @@ struct state_space_generator
           }
           assert(thread_index<has_outgoing_transitions.size());
           has_outgoing_transitions[thread_index].m_bool = true;
-          if (options.detect_action)
+          if (m_action_detector.is_enabled())
           {
             m_action_detector.detect_action(s0, s0_index, a, first_state(s1), summand_index);
           }

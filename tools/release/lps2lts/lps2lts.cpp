@@ -37,7 +37,7 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
   lps::explorer_options options{};
   lts::lts_type output_format = lts::lts_type::lts_none;
   lps::abortable* current_explorer = nullptr;
-  std::set<std::string> trace_multiaction_strings;
+  std::set<std::string> multiaction_strings;
 
 #ifdef MCRL2_USE_CONTROL_FLOW
   pbes_system::pbesstategraph_options stategraph_options{};
@@ -143,13 +143,13 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
 #endif
     }
 
-    void parse_trace_multiactions(const data::data_specification& dataspec, const process::action_label_list& action_labels)
+    void parse_multiactions(const data::data_specification& dataspec, const process::action_label_list& action_labels)
     {
-      for (const std::string& s: trace_multiaction_strings)
+      for (const std::string& s: multiaction_strings)
       {
         try
         {
-          options.trace_multiactions.insert(mcrl2::lps::parse_multi_action(s, action_labels, dataspec));
+          options.multiactions_to_detect.insert(mcrl2::lps::parse_multi_action(s, action_labels, dataspec));
         }
         catch (mcrl2::runtime_error& e)
         {
@@ -157,9 +157,9 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
         }
         mCRL2log(log::log_level_t::verbose) << "Checking for action \"" << s << "\"\n";
       }
-      if (options.detect_action)
+      if (!options.action_names_to_detect.empty())
       {
-        for (const mcrl2::core::identifier_string& ta: options.trace_actions)
+        for (const mcrl2::core::identifier_string& ta: options.action_names_to_detect)
         {
           bool found = (std::string(ta) == "tau");
           for(const process::action_label& al: action_labels)
@@ -255,17 +255,16 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
 
       if (parser.has_option("action"))
       {
-        options.detect_action = true;
         for (const std::string& s: utilities::split_actions(parser.option_argument("action")))
         {
-          options.trace_actions.insert(core::identifier_string(s));
+          options.action_names_to_detect.insert(core::identifier_string(s));
         }
       }
 
       if (parser.has_option("multiaction"))
       {
         std::list<std::string> actions = utilities::split_actions(parser.option_argument("multiaction"));
-        trace_multiaction_strings.insert(actions.begin(), actions.end());
+        multiaction_strings.insert(actions.begin(), actions.end());
       }
 
       if (parser.has_option("trace"))
@@ -396,9 +395,9 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
       options.trace_prefix = input_filename();
       lps::stochastic_specification stochastic_lpsspec;
       lps::load_lps(stochastic_lpsspec, input_filename());
-      if (!trace_multiaction_strings.empty())
+      if (!multiaction_strings.empty())
       {
-        parse_trace_multiactions(stochastic_lpsspec.data(), stochastic_lpsspec.action_labels());
+        parse_multiactions(stochastic_lpsspec.data(), stochastic_lpsspec.action_labels());
       }
       bool is_timed = stochastic_lpsspec.process().has_time();
       bool result = true;
