@@ -97,17 +97,19 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
       desc.add_hidden_option("error-trace",
                  "if an error occurs during exploration, save a trace to the state that could "
                  "not be explored.");
-      desc.add_option("trace", utilities::make_optional_argument("NUM", std::to_string(std::numeric_limits<std::size_t>::max())),
-                 "write a trace to states that are reported using one of the flags "
-                 "--action, --deadlock, --divergence, --multiaction or --nondeterminism. "
-                 "After NUM traces have been written state space generation stops. If NUM is not supplied"
-                 " the number of traces is not limited. "
-                 "For each trace a unique file with extension .trc (trace) "
-                 "will be created containing a shortest trace starting from the initial state. "
-                 "The traces can be pretty printed and converted to other formats using tracepp. "
-                 "If the maximum amount of traces has been reached, state space generation is aborted. "
-                 "There is no guarantee that the traces are fully contained in the partial state space."
-                 , 't');
+      desc.add_option("trace",
+        utilities::make_optional_argument("NUM", std::to_string(std::numeric_limits<std::size_t>::max())),
+        "write a trace to states that are reported using one of the flags "
+        "--action, --deadlock, --divergence, --multiaction or --nondeterminism. "
+        "Each of these checks writes at most NUM traces; --action and --multiaction count as one check. "
+        "State space generation stops as soon as one check has written NUM traces, so with several "
+        "checks more than NUM traces can be written in total. If NUM is not supplied"
+        " the number of traces is not limited. "
+        "For each trace a unique file with extension .trc (trace) "
+        "will be created containing a shortest trace starting from the initial state. "
+        "The traces can be pretty printed and converted to other formats using tracepp. "
+        "There is no guarantee that the traces are fully contained in the partial state space.",
+        't');
       desc.add_option("max", utilities::make_mandatory_argument("NUM"), "explore at most NUM states", 'l');
       desc.add_option("confluence", utilities::make_optional_argument("NAME", "ctau"),
                  "apply prioritization of transitions with the action label NAME (default 'ctau'). "
