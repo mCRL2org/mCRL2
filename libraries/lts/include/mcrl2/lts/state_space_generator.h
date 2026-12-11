@@ -566,6 +566,9 @@ class progress_monitor
 
     lps::exploration_strategy search_strategy;
 
+    /// \brief When true, the periodic status messages are not printed, but states and levels are still counted.
+    bool suppress_progress_messages;
+
     /// \brief Increments a counter that only the calling thread writes, and returns the new value.
     static std::size_t increment(std::atomic<std::size_t>& counter)
     {
@@ -597,9 +600,10 @@ class progress_monitor
     }
 
   public:
-    progress_monitor(lps::exploration_strategy search_strategy_, std::size_t number_of_threads)
+    progress_monitor(lps::exploration_strategy search_strategy_, std::size_t number_of_threads, bool suppress_progress_messages_ = false)
       : m_counters(number_of_threads + 1),
-        search_strategy(search_strategy_)
+        search_strategy(search_strategy_),
+        suppress_progress_messages(suppress_progress_messages_)
     {}
 
     void examine_transition(std::size_t thread_index)
@@ -631,7 +635,7 @@ class progress_monitor
           last_transition_count = transition_count();
         }
 
-        if (time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
+        if (!suppress_progress_messages && time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
         {
           std::scoped_lock guard(exclusive_print_mutex);
 
@@ -660,7 +664,7 @@ class progress_monitor
       else
       {
         increment(m_counters[thread_index].states);
-        if (time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
+        if (!suppress_progress_messages && time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
         {
           std::scoped_lock guard(exclusive_print_mutex);
           last_log_time = new_log_time;
@@ -721,7 +725,7 @@ struct state_space_generator
       m_action_detector(lpsspec, m_trace_constructor, options.trace_actions, options.trace_multiactions, options.trace_prefix, options.max_traces),
       m_deadlock_detector(m_trace_constructor, options.trace_prefix, options.max_traces),
       m_nondeterminism_detector(m_trace_constructor, options.trace_prefix, options.number_of_threads, options.max_traces),
-      m_progress_monitor(options.search_strategy, options.number_of_threads)
+      m_progress_monitor(options.search_strategy, options.number_of_threads, options.suppress_progress_messages)
   {
     if (options.detect_divergence)
     {
@@ -810,10 +814,8 @@ struct state_space_generator
           {
             m_nondeterminism_detector.detect_nondeterminism(s0, s0_index, a, first_state(s1), thread_index);
           }
-          if (!options.suppress_progress_messages)
-          {
-            m_progress_monitor.examine_transition(thread_index);
-          }
+
+          m_progress_monitor.examine_transition(thread_index);
         },
 
         // start_state
@@ -840,13 +842,10 @@ struct state_space_generator
           {
             m_deadlock_detector.detect_deadlock(s, s_index);
           }
-          if (!options.suppress_progress_messages)
-          {
-            m_progress_monitor.finish_state(thread_index,
-              explorer.state_map().size(thread_index),
-              todo_list_size,
-              number_of_threads);
-          }
+          m_progress_monitor.finish_state(thread_index,
+            explorer.state_map().size(thread_index),
+            todo_list_size,
+            number_of_threads);
         },
 
         // discover_initial_state
