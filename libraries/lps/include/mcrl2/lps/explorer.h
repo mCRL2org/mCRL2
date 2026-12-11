@@ -1052,7 +1052,22 @@ class explorer: public abortable
 #endif
           [&](const lps::multi_action& a, const state_type& d1)
           {
-            result.emplace_back(lps::multi_action(a.actions(), a.time()), d1);
+            // As in the exploration, the successor of a timed state carries the time at which it is reached.
+            if constexpr (Timed && !Stochastic)
+            {
+              const data::data_expression& t = d0[m_n];
+              if (a.has_time() && less_equal(a.time(), t, sigma, rewr))
+              {
+                return;
+              }
+              lps::state d1_at_t1;
+              make_timed_state(d1_at_t1, d1, a.has_time() ? a.time() : t);
+              result.emplace_back(lps::multi_action(a.actions(), a.time()), d1_at_t1);
+            }
+            else
+            {
+              result.emplace_back(lps::multi_action(a.actions(), a.time()), d1);
+            }
           }
         );
       }

@@ -993,3 +993,11 @@ BOOST_AUTO_TEST_CASE(test_detect_multiaction_trace)
 {
   check_multiaction_trace<false>(detect_actions_spec, "a(1)", "test_detect_multiaction_trace", {"a(0)", "a(1)"});
 }
+
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_timed_trace)
+{
+  check_multiaction_trace<true>(detect_actions_timed_spec,
+    "a(1)",
+    "test_detect_multiaction_timed_trace",
+    {"a(0) @ 1", "a(1) @ 2"});
+}
