@@ -150,6 +150,7 @@ public:
     m_game.emplace(m_reach->pbes(),
       m_reach->summand_groups(),
       m_reach->data_index(),
+      m_reach->propvar_level(),
       V,
       m_options.no_relprod,
       m_options.chaining,

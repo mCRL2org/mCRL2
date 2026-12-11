@@ -178,8 +178,8 @@ inline std::string print_relation(const std::vector<data_expression_index>& data
   return out.str();
 }
 
-/// \brief Prints the number of elements represented by the ldd L and optionally also include the number of nodes of L.
-inline std::string print_size(const sylvan::ldds::ldd& L, bool print_exact, bool print_nodecount)
+/// \brief Prints a number of elements, as computed by satcount, exactly if print_exact holds and it fits in a long long.
+inline std::string print_count(long double count, bool print_exact)
 {
   std::ostringstream out;
   if (print_exact)
@@ -189,23 +189,31 @@ inline std::string print_size(const sylvan::ldds::ldd& L, bool print_exact, bool
     std::feholdexcept(&save_env);
 
     std::feclearexcept(FE_ALL_EXCEPT);
-    long long exact = std::llround(satcount(L));
+    long long exact = std::llround(count);
     if (std::fetestexcept(FE_INVALID))
     {
       //  the result of the rounding is outside the range of the return type.
-      out << satcount(L);
+      out << count;
     }
     else
     {
       out << exact;
     }
-    
+
     std::feupdateenv(&save_env);
   }
   else
   {
-    out << satcount(L);
+    out << count;
   }
+  return out.str();
+}
+
+/// \brief Prints the number of elements represented by the ldd L and optionally also include the number of nodes of L.
+inline std::string print_size(const sylvan::ldds::ldd& L, bool print_exact, bool print_nodecount)
+{
+  std::ostringstream out;
+  out << print_count(satcount(L), print_exact);
 
   if (print_nodecount)
   {

@@ -120,13 +120,13 @@ struct term_traits_optimized<pres_system::pres_expression>: public core::term_tr
   static inline
   term_type sum(const variable_sequence_type& d, const term_type& x)
   {
-    return pres_system::optimized_sum(d, x, true);
+    return pres_system::optimized_sum(d, x);
   }
 
   static inline
   void make_sum(term_type& result, const variable_sequence_type& d, const term_type& x)
   {
-    pres_system::make_optimized_sum(result, d, x, true);
+    pres_system::make_optimized_sum(result, d, x);
   }
 
   static inline

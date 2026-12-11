@@ -35,6 +35,7 @@ class lps_rewriter_tool: public Tool
       std::set<lps::lps_rewriter_type> result;
       result.insert(lps::lps_rewriter_type::simplify);
       result.insert(lps::lps_rewriter_type::quantifier_one_point);
+      result.insert(lps::lps_rewriter_type::quantifiers_inside);
       result.insert(lps::lps_rewriter_type::condition_one_point);
       result.insert(lps::lps_rewriter_type::prune_dataspec);
       return result;

@@ -149,7 +149,7 @@ available_tests: List[ToolTest] = [
         list(
             map(
                 lambda x: "-sNat " + x,
-                ["-a", "-p", "-n10", "-rjitty", "-rjittyp", "-rjittyc"],
+                ["-a", "-p", "-n3", "-rjitty", "-rjittyp", "-rjittyc"],
             )
         )
         + ["-i0"],

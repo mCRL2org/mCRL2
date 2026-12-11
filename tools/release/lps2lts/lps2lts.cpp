@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink; Threads are added by Jan Friso Groote
+// Author(s): Jan Friso Groote, Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -326,13 +326,13 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
          {
            parser.error("Option 'error-trace' can only be used in single thread mode.");
          }
-         if (parser.has_option("confluence"))
-         {
-           parser.error("Option 'confluence' can only be used in single thread mode.");
-         }
          if (options.generate_traces)
          {
            parser.error("Option 'trace' can only be used in single thread mode.");
+         }
+         if (options.detect_divergence)
+         {
+           parser.error("Option 'divergence' can only be used in single thread mode.");
          }
       }
 
@@ -409,6 +409,12 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
             options.use_projections = false;
             mCRL2log(log::log_level_t::warning) << "Projections are currently not supported for stochastic specifications. "
                                    << "Projections have been disabled.\n";
+        }
+        if (options.confluence)
+        {
+          options.confluence = false;
+          mCRL2log(log::log_level_t::warning) << "Confluence reduction is currently not supported for stochastic "
+                                              << "specifications. It has been disabled.\n";
         }
 
         auto builder = create_stochastic_lts_builder(stochastic_lpsspec, options, output_format);

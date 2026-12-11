@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -15,7 +15,9 @@
 #include "mcrl2/lps/explorer.h"
 #include "mcrl2/lts/trace.h"
 
+#include <atomic>
 #include <forward_list>
+#include <vector>
 
 namespace mcrl2::lts 
 {
@@ -456,6 +458,11 @@ class divergence_detector
       std::unordered_set<lps::state> discovered;
       data::data_expression_list process_parameter_undo = explorer.process_parameter_values();
 
+      // Ends the search below as soon as a loop is found. This must not use explorer.abort(): that would also end the
+      // exploration from which this divergence check is called.
+      bool loop_found = false;
+      auto stop_search = [&]() { return loop_found; };
+
       if (dfs_recursive)
       {
         std::unordered_set<lps::state> gray;
@@ -488,10 +495,11 @@ class divergence_detector
               result = true;
             }
             mCRL2log(log::log_level_t::info) << ".\n";
-            //--- Workaround for Visual Studio 2019 ---//
-            // explorer.abort();
-            static_cast<lps::abortable&>(explorer).abort();
-          }
+            loop_found = true;
+          },
+          utilities::skip(), // forward_or_cross_edge
+          utilities::skip(), // finish_state
+          stop_search
         );
       }
       else
@@ -524,10 +532,11 @@ class divergence_detector
               result = true;
             }
             mCRL2log(log::log_level_t::info) << ".\n";
-            //--- Workaround for Visual Studio 2019 ---//
-            // explorer.abort();
-            static_cast<lps::abortable&>(explorer).abort();
-          }
+            loop_found = true;
+          },
+          utilities::skip(), // forward_or_cross_edge
+          utilities::skip(), // finish_state
+          stop_search
         );
       }
       explorer.set_process_parameter_values(process_parameter_undo);
@@ -542,64 +551,118 @@ class divergence_detector
 class progress_monitor
 {
   protected:
-    std::size_t level = 1;    // the current exploration level
-    std::size_t level_up = 1; // when count reaches level_up, the level is increased
-    std::atomic<std::size_t> count = 0;
-    std::atomic<std::size_t> transition_count = 0;
+    /// \brief The number of explored states and transitions of one thread.
+    /// \details Each thread only writes its own counters, so they need no read-modify-write operation. They are
+    ///          atomic because the thread that prints a progress message reads the counters of all threads. The
+    ///          alignment puts the counters of different threads on different cache lines.
+    struct alignas(128) thread_counters
+    {
+      std::atomic<std::size_t> states = 0;
+      std::atomic<std::size_t> transitions = 0;
+    };
 
-    std::size_t last_state_count = 0;
+    std::size_t level = 1;    // the current exploration level
+    std::size_t level_up = 1; // when the number of explored states reaches level_up, the level is increased
+
+    // Indexed by thread index. Index 0 is used by a single thread, indices 1 to n by n > 1 threads.
+    std::vector<thread_counters> m_counters;
+
+    std::size_t last_discovered_states = 0;
     std::size_t last_transition_count = 0;
     std::atomic<time_t> last_log_time = time(nullptr) - 1;
 
     lps::exploration_strategy search_strategy;
 
-  public:
-    explicit progress_monitor(lps::exploration_strategy search_strategy_)
-      : search_strategy(search_strategy_)
-    {}
+    /// \brief When true, the periodic status messages are not printed, but states and levels are still counted.
+    bool suppress_progress_messages;
 
-    void examine_transition()
+    /// \brief Increments a counter that only the calling thread writes, and returns the new value.
+    static std::size_t increment(std::atomic<std::size_t>& counter)
     {
-      transition_count++;
+      const std::size_t result = counter.load(std::memory_order_relaxed) + 1;
+      counter.store(result, std::memory_order_relaxed);
+      return result;
     }
 
-    void finish_state(std::size_t state_count, std::size_t todo_list_size, std::size_t number_of_threads)
+    /// \brief The number of states explored by all threads.
+    std::size_t state_count() const
+    {
+      std::size_t result = 0;
+      for (const thread_counters& counters: m_counters)
+      {
+        result += counters.states.load(std::memory_order_relaxed);
+      }
+      return result;
+    }
+
+    /// \brief The number of transitions explored by all threads.
+    std::size_t transition_count() const
+    {
+      std::size_t result = 0;
+      for (const thread_counters& counters: m_counters)
+      {
+        result += counters.transitions.load(std::memory_order_relaxed);
+      }
+      return result;
+    }
+
+  public:
+    progress_monitor(lps::exploration_strategy search_strategy_, std::size_t number_of_threads, bool suppress_progress_messages_ = false)
+      : m_counters(number_of_threads + 1),
+        search_strategy(search_strategy_),
+        suppress_progress_messages(suppress_progress_messages_)
+    {}
+
+    void examine_transition(std::size_t thread_index)
+    {
+      assert(thread_index < m_counters.size());
+      increment(m_counters[thread_index].transitions);
+    }
+
+    void finish_state(std::size_t thread_index,
+      std::size_t discovered_states,
+      std::size_t todo_list_size,
+      std::size_t number_of_threads)
     {
       time_t new_log_time = 0;
 
       static std::mutex exclusive_print_mutex;
+      assert(thread_index < m_counters.size());
       if (search_strategy == lps::exploration_strategy::es_breadth)
       {
-        ++count;
-        if (number_of_threads == 1 && count == level_up) 
+        // With a single thread, the state count of this thread is the total state count.
+        const std::size_t thread_count = increment(m_counters[thread_index].states);
+        if (number_of_threads == 1 && thread_count == level_up)
         {
           std::scoped_lock guard(exclusive_print_mutex);
-          mCRL2log(log::log_level_t::debug) << "Number of states at level " << level << " is " << state_count - last_state_count << "\n";
+          mCRL2log(log::log_level_t::debug) << "Number of states at level " << level << " is " << discovered_states - last_discovered_states << "\n";
           level++;
-          level_up = count + todo_list_size;
-          last_state_count = state_count;
-          last_transition_count = transition_count;
+          level_up = thread_count + todo_list_size;
+          last_discovered_states = discovered_states;
+          last_transition_count = transition_count();
         }
 
-        if (time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
+        if (!suppress_progress_messages && time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
         {
           std::scoped_lock guard(exclusive_print_mutex);
 
           last_log_time = new_log_time;
-          std::size_t lvl_states = state_count - last_state_count;
-          std::size_t lvl_transitions = transition_count - last_transition_count;
+          const std::size_t explored_states = state_count();
+          const std::size_t explored_transitions = transition_count();
+          std::size_t lvl_states = discovered_states - last_discovered_states;
+          std::size_t lvl_transitions = explored_transitions - last_transition_count;
           if (number_of_threads>1) // Levels have no meaning with multiple threads. 
           {
             mCRL2log(log::log_level_t::status) << std::fixed << std::setprecision(2)
-                                  << state_count << "st, " << transition_count << "tr"
-                                  << ", explored " << 100.0 * (static_cast<float>(count) / static_cast<float>(state_count))
+                                  << discovered_states << "st, " << explored_transitions << "tr"
+                                  << ", explored " << 100.0 * (static_cast<float>(explored_states) / static_cast<float>(discovered_states))
                                   << "%.\n";
           }
           else
           {
             mCRL2log(log::log_level_t::status) << std::fixed << std::setprecision(2)
-                                  << state_count << "st, " << transition_count << "tr"
-                                  << ", explored " << 100.0 * (static_cast<float>(count) / static_cast<float>(state_count))
+                                  << discovered_states << "st, " << explored_transitions << "tr"
+                                  << ", explored " << 100.0 * (static_cast<float>(explored_states) / static_cast<float>(discovered_states))
                                   << "%. Last level: " << level << ", " << lvl_states << "st, " 
                                   << lvl_transitions << "tr.\n";
           }
@@ -607,21 +670,24 @@ class progress_monitor
       }
       else
       {
-        count++;
-        if (time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
+        increment(m_counters[thread_index].states);
+        if (!suppress_progress_messages && time(&new_log_time) > last_log_time.load(std::memory_order_relaxed))
         {
           std::scoped_lock guard(exclusive_print_mutex);
           last_log_time = new_log_time;
+          const std::size_t explored_states = state_count();
+          const std::size_t explored_transitions = transition_count();
           mCRL2log(log::log_level_t::status) << "monitor: currently explored "
-                            << count << " state" << ((count==1)?"":"s")
-                            << " and " << transition_count << " transition" << ((transition_count==1)?".":"s.")
+                            << explored_states << " state" << ((explored_states==1)?"":"s")
+                            << " and " << explored_transitions << " transition" << ((explored_transitions==1)?".":"s.")
                             << std::endl;
         }
       }
     }
 
-    void finish_exploration(std::size_t state_count, std::size_t number_of_threads)
+    void finish_exploration(std::size_t discovered_states, std::size_t number_of_threads)
     {
+      const std::size_t explored_transitions = transition_count();
       if (search_strategy == lps::exploration_strategy::es_breadth)
       {
         mCRL2log(log::log_level_t::verbose) << "Done with state space generation (";
@@ -629,14 +695,14 @@ class progress_monitor
         {
           mCRL2log(log::log_level_t::verbose) << level-1 << " level" << ((level==2)?"":"s") << ", ";
         }
-        mCRL2log(log::log_level_t::verbose) << state_count << " state" << ((state_count == 1)?"":"s")
-                               << " and " << transition_count << " transition" << ((transition_count==1)?"":"s") << ")" << std::endl;
+        mCRL2log(log::log_level_t::verbose) << discovered_states << " state" << ((discovered_states == 1)?"":"s")
+                               << " and " << explored_transitions << " transition" << ((explored_transitions==1)?"":"s") << ")" << std::endl;
       }
       else
       {
         mCRL2log(log::log_level_t::verbose) << "Done with state space generation ("
-                          << state_count << " state" << ((state_count == 1)?"":"s")
-                          << " and " << transition_count << " transition" << ((transition_count==1)?"":"s") << ")" << std::endl;
+                          << discovered_states << " state" << ((discovered_states == 1)?"":"s")
+                          << " and " << explored_transitions << " transition" << ((explored_transitions==1)?"":"s") << ")" << std::endl;
       }
     }
 };
@@ -666,7 +732,7 @@ struct state_space_generator
       m_action_detector(lpsspec, m_trace_constructor, options.trace_actions, options.trace_multiactions, options.trace_prefix, options.max_traces),
       m_deadlock_detector(m_trace_constructor, options.trace_prefix, options.max_traces),
       m_nondeterminism_detector(m_trace_constructor, options.trace_prefix, options.number_of_threads, options.max_traces),
-      m_progress_monitor(options.search_strategy)
+      m_progress_monitor(options.search_strategy, options.number_of_threads, options.suppress_progress_messages)
   {
     if (options.detect_divergence)
     {
@@ -755,10 +821,8 @@ struct state_space_generator
           {
             m_nondeterminism_detector.detect_nondeterminism(s0, s0_index, a, first_state(s1), thread_index);
           }
-          if (!options.suppress_progress_messages)
-          {
-            m_progress_monitor.examine_transition();
-          }
+
+          m_progress_monitor.examine_transition(thread_index);
         },
 
         // start_state
@@ -785,10 +849,10 @@ struct state_space_generator
           {
             m_deadlock_detector.detect_deadlock(s, s_index);
           }
-          if (!options.suppress_progress_messages)
-          {
-            m_progress_monitor.finish_state(explorer.state_map().size(thread_index), todo_list_size, number_of_threads);
-          }
+          m_progress_monitor.finish_state(thread_index,
+            explorer.state_map().size(thread_index),
+            todo_list_size,
+            number_of_threads);
         },
 
         // discover_initial_state

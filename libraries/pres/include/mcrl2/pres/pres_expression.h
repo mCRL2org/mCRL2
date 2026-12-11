@@ -1723,9 +1723,9 @@ void make_optimized_supremum(pres_expression& result, const data::variable_list&
 }
 
 /// \brief Make an optimized supremum.
-/// \param l A sequence of data variables
-/// \param p A PRES expression
-/// \post result is the optimized version of <tt>sup l.p</tt>
+/// \param l A sequence of data variables.
+/// \param p A PRES expression.
+/// \post result is the optimized version of <tt>sup l.p</tt>.
 inline
 pres_expression optimized_supremum(const data::variable_list& l, const pres_expression& p, bool remove_variables = false)
 {
@@ -1734,38 +1734,32 @@ pres_expression optimized_supremum(const data::variable_list& l, const pres_expr
   return result;
 }
 
-/// \brief Make an optimized sum
+/// \brief Make an optimized sum.
+/// \details If a sum is removed over a pres expression, the cardinality of the domain of the sum needs to be multiplied
+///          to the expression from which the sum is removed. This requires a data specification and a rewriter, see below.
+///          So, the sum can only be removed if the surrounded expression is -inf, inf, 0, or the variable list is empty. 
 /// \param result The optimized value <tt>sum l.p</tt> is stored in result.
 /// \param l A sequence of data variables.
 /// \param p A PRES expression.
 inline
-void make_optimized_sum(pres_expression& result, const data::variable_list& l, const pres_expression& p, bool remove_variables = false)
+void make_optimized_sum(pres_expression& result, const data::variable_list& l, const pres_expression& p)
 {
-  if (l.empty() || is_true(p) || is_false(p))
+  if (l.empty() || is_true(p) || is_false(p) || data::sort_real::is_zero(p))
   {
     result=p;
   }
-  else if (remove_variables)
-  { 
-    data::variable_list new_l = data::detail::set_intersection(l, find_free_variables(p));
-    if (new_l.empty())
-    {
-      result=p;
-    }
-    else make_sum(result, new_l, p);
-  }
   else make_sum(result, l, p);
-}
+} 
 
 /// \brief Make an optimized sum.
 /// \param l A sequence of data variables
 /// \param p A PRES expression
 /// \return The value <tt>sum l.p</tt>
 inline
-pres_expression optimized_sum(const data::variable_list& l, const pres_expression& p, bool remove_variables = false)
+pres_expression optimized_sum(const data::variable_list& l, const pres_expression& p)
 {
   pres_expression result;
-  make_optimized_sum(result, l, p, remove_variables);
+  make_optimized_sum(result, l, p);
   return result;
 }
 

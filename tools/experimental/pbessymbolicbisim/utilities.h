@@ -15,6 +15,8 @@
 #include "mcrl2/smt/translation_error.h"
 #include "mcrl2/pbes/rewriters/one_point_rule_rewriter.h"
 
+#include "simplifier.h"
+
 namespace mcrl2::data
 {
 
@@ -35,7 +37,7 @@ struct data_manipulators
   rewriter rewr;
   rewriter proving_rewr;
   std::shared_ptr<smt::smt_solver> smt_solver;
-  std::shared_ptr<std::map<pbes_system::propositional_variable, simplifier*>> simpl;
+  std::shared_ptr<std::map<pbes_system::propositional_variable, std::unique_ptr<simplifier>>> simpl;
   bool contains_reals = false;
 
   data_manipulators() = default;
@@ -44,7 +46,7 @@ struct data_manipulators
   : rewr(r)
   , proving_rewr(pr)
   , smt_solver(std::make_shared<smt::smt_solver>(s))
-  , simpl(std::make_shared<std::map<pbes_system::propositional_variable, simplifier*>>())
+  , simpl(std::make_shared<std::map<pbes_system::propositional_variable, std::unique_ptr<simplifier>>>())
   {}
 
   bool is_satisfiable(const variable_list& vars, const data_expression& expr) const
@@ -193,8 +195,10 @@ protected:
   }
 
 public:
+  // Value-initialise the iterators, such that they can be compared to each other.
   elements_iterator()
-  : elements_iterator(Container())
+  : m_it()
+  , m_end()
   {}
 
   explicit elements_iterator(const Container& list)

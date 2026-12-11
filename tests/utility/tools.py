@@ -157,6 +157,7 @@ class Tool(object):
         self.parse_boolean_regexes(text, 'has-deadlock'       , [r'deadlock-detect: deadlock found', r'Deadlock found'])
         self.parse_boolean_regexes(text, 'has-divergence'     , [r'divergence-detect: divergence found', r'Divergent state found'])
         self.parse_boolean(text, 'has-nondeterminism'         , r'Nondeterministic state found')
+        self.parse_number_list(text, 'divergent-states'       , r'Divergent state found \(state index: (\d+)\)')
 
     # If no_paths is True, then all paths in the command are excluded
     def command(self, working_directory = None, no_paths = False):
@@ -257,6 +258,19 @@ class Lts2LpsTool(Tool):
     def arguments(self, working_directory = None, no_paths = False):
         args = super(Lts2LpsTool, self).arguments(working_directory, no_paths)
         args.insert(1, '-l')
+        return args
+
+class LpsconfcheckTool(Tool):
+    # An optional second input node is the invariant, which is passed with -i
+    def __init__(self, label, name, toolpath, input_nodes, output_nodes, args):
+        assert 1 <= len(input_nodes) <= 2
+        assert len(output_nodes) == 1
+        super(LpsconfcheckTool, self).__init__(label, name, toolpath, input_nodes, output_nodes, args)
+
+    def arguments(self, working_directory = None, no_paths = False):
+        args = super(LpsconfcheckTool, self).arguments(working_directory, no_paths)
+        if len(self.input_nodes) == 2:
+            args.insert(1, '-i')
         return args
 
 class Lps2LtsTool(Tool):
@@ -361,6 +375,8 @@ class ToolFactory(object):
             return Lps2LtsTool(label, name, toolpath, input_nodes, output_nodes, args)
         elif name == 'lts2lps':
             return Lts2LpsTool(label, name, toolpath, input_nodes, output_nodes, args)
+        elif name == 'lpsconfcheck':
+            return LpsconfcheckTool(label, name, toolpath, input_nodes, output_nodes, args)
         elif name in ['pbespgsolve', 'bessolve']:
             return SolveTool(label, name, toolpath, input_nodes, output_nodes, args)
         elif name == 'pbescegps':

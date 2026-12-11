@@ -1,4 +1,4 @@
-// Author(s): mCRL2 team
+// Author(s): Jeroen Keiren, mCRL2 team
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org/mCRL2/blob/master/COPYING
 //
@@ -20,6 +20,7 @@
 #include "mcrl2/lps/is_stochastic.h"
 #include "mcrl2/lts/state_space_generator.h"
 #include "mcrl2/lts/stochastic_lts_builder.h"
+#include "mcrl2/utilities/configuration.h"
 #include "mcrl2/utilities/test_utilities.h"
 
 using namespace mcrl2;
@@ -53,12 +54,22 @@ void run_generatelts(
   lps::exploration_strategy estrategy,
   lts::lts_type output_format,
   const std::string& outputfile,
-  const std::string& priority_action
+  const std::string& priority_action,
+  bool use_projections,
+  std::size_t number_of_threads
 )
 {
   lps::explorer_options options;
+  options.use_projections = use_projections;
+  options.number_of_threads = number_of_threads;
   options.trace_prefix = "lps2lts_test";
-  options.confluence_action = priority_action;
+  // Leave the confluence options at their defaults when no priority action is given, as a caller that
+  // does not ask for confluence reduction would.
+  if (!priority_action.empty())
+  {
+    options.confluence = true;
+    options.confluence_action = priority_action;
+  }
   options.rewrite_strategy = rstrategy;
   options.search_strategy = estrategy;
   options.save_at_end = true;
@@ -101,15 +112,17 @@ void check_lts(
   std::size_t expected_states,
   std::size_t expected_transitions,
   std::size_t expected_labels,
-  const std::string& priority_action = ""
+  const std::string& priority_action = "",
+  bool use_projections = false,
+  std::size_t number_of_threads = 1
 )
 {
-  std::cerr << "Translating LPS to LTS with exploration strategy " << estrategy << ", rewrite strategy " << rstrategy << "." << std::endl;
+  std::cerr << "Translating LPS to LTS with exploration strategy " << estrategy << ", rewrite strategy " << rstrategy << ", " << number_of_threads << " thread(s)." << std::endl;
   std::cerr << format << " FORMAT\n";
   LTSType result;
   lts::lts_type output_format = result.type();
   std::string outputfile = static_cast<std::string>(boost::unit_test::framework::current_test_case().p_name) + ".generatelts" + file_extension(output_format);
-  run_generatelts(stochastic_lpsspec, rstrategy, estrategy, output_format, outputfile, priority_action);
+  run_generatelts(stochastic_lpsspec, rstrategy, estrategy, output_format, outputfile, priority_action, use_projections, number_of_threads);
   result.load(outputfile);
 
   BOOST_CHECK_EQUAL(result.num_states(), expected_states);
@@ -123,7 +136,8 @@ static void check_lps2lts_specification(const std::string& specification,
                                         const std::size_t expected_states,
                                         const std::size_t expected_transitions,
                                         const std::size_t expected_labels,
-                                        const std::string& priority_action = "")
+                                        const std::string& priority_action = "",
+                                        bool use_projections = false)
 {
   std::cerr << "CHECK STATE SPACE GENERATION FOR:\n" << specification << "\n";
   lps::stochastic_specification lpsspec;
@@ -136,15 +150,31 @@ static void check_lps2lts_specification(const std::string& specification,
     {
       if (contains_probabilities)
       {
-        check_lts<lts::probabilistic_lts_aut_t>("PROBABILISTIC AUT", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action);
-        check_lts<lts::probabilistic_lts_lts_t>("PROBABILISTIC LTS", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action);
-        check_lts<lts::probabilistic_lts_fsm_t>("PROBABILISTIC FSM", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action);
+        check_lts<lts::probabilistic_lts_aut_t>("PROBABILISTIC AUT", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
+        check_lts<lts::probabilistic_lts_lts_t>("PROBABILISTIC LTS", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
+        check_lts<lts::probabilistic_lts_fsm_t>("PROBABILISTIC FSM", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
       }
       else
       {
-        check_lts<lts::lts_aut_t>("AUT", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action);
-        check_lts<lts::lts_lts_t>("LTS", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action);
-        check_lts<lts::lts_fsm_t>("FSM", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action);
+        check_lts<lts::lts_aut_t>("AUT", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
+        check_lts<lts::lts_lts_t>("LTS", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
+        check_lts<lts::lts_fsm_t>("FSM", lpsspec, rstrategy, estrategy, expected_states, expected_transitions, expected_labels, priority_action, use_projections);
+      }
+    }
+
+    // Multiple threads are only supported for breadth-first search. The output format is irrelevant here.
+    if constexpr (mcrl2::utilities::detail::GlobalThreadSafe)
+    {
+      for (std::size_t number_of_threads: {2, 4})
+      {
+        if (contains_probabilities)
+        {
+          check_lts<lts::probabilistic_lts_aut_t>("PROBABILISTIC AUT", lpsspec, rstrategy, lps::exploration_strategy::es_breadth, expected_states, expected_transitions, expected_labels, priority_action, use_projections, number_of_threads);
+        }
+        else
+        {
+          check_lts<lts::lts_aut_t>("AUT", lpsspec, rstrategy, lps::exploration_strategy::es_breadth, expected_states, expected_transitions, expected_labels, priority_action, use_projections, number_of_threads);
+        }
       }
     }
   }
@@ -222,6 +252,28 @@ BOOST_AUTO_TEST_CASE(test_abp)
   check_lps2lts_specification(abp, 74, 92, 20, "tau");
 }
 
+// Issue #2021: the read/write projections must be assigned to the right summands when a confluent summand
+// precedes a regular one. Otherwise a(y) gets the projections of the ctau summand, and its update of y is lost.
+BOOST_AUTO_TEST_CASE(test_confluence_with_projections)
+{
+  std::string spec(
+    "act  ctau;\n"
+    "     a: Bool;\n"
+    "\n"
+    "proc P(x: Bool, y: Bool) =\n"
+    "       x ->\n"
+    "         ctau .\n"
+    "         P(x = false)\n"
+    "     + a(y) .\n"
+    "         P(y = !y)\n"
+    "     + delta;\n"
+    "\n"
+    "init P(true, false);\n"
+  );
+  check_lps2lts_specification(spec, 2, 2, 3, "ctau");
+  check_lps2lts_specification(spec, 2, 2, 3, "ctau", true);
+}
+
 BOOST_AUTO_TEST_CASE(test_confluence)
 {
   std::string spec(
@@ -246,6 +298,44 @@ BOOST_AUTO_TEST_CASE(test_confluence)
   check_lps2lts_specification(spec, 3, 2, 3, "tau");
 }
 
+// Every state has a tau-closure of 8 states (c1, c2, c3 in 0..1). With confluence reduction only the states with
+// c1 = c2 = c3 = 1 remain. Representatives are computed during the enumeration of the summation variable e.
+BOOST_AUTO_TEST_CASE(test_confluence_grid)
+{
+  std::string spec =
+    "act ctau; a, b: Nat;\n"
+    "proc P(x, y: Nat, c1, c2, c3: Nat) =\n"
+    "    (c1 < 2) -> ctau . P(c1 = c1 + 1)\n"
+    "  + (c2 < 2) -> ctau . P(c2 = c2 + 1)\n"
+    "  + (c3 < 2) -> ctau . P(c3 = c3 + 1)\n"
+    "  + sum e: Nat. (e < 3 && x < 4) -> a(e) . P(x = x + 1, c1 = 0, c2 = 0, c3 = 0)\n"
+    "  + sum e: Nat. (e < 3 && y < 4) -> b(e) . P(y = y + 1, c1 = 0, c2 = 0, c3 = 0);\n"
+    "init P(0, 0, 0, 0, 0);\n";
+  check_lps2lts_specification(spec, 25, 120, 7, "ctau");
+}
+
+// Issue #2018: an action called ctau must only be prioritised when confluence reduction is requested.
+// The ctau summand below is not confluent, so prioritising it loses the transition read(false).
+BOOST_AUTO_TEST_CASE(test_ctau_without_confluence)
+{
+  std::string spec(
+    "act  ctau;\n"
+    "     read: Bool;\n"
+    "\n"
+    "proc P(b: Bool, v: Bool) =\n"
+    "       b ->\n"
+    "         ctau .\n"
+    "         P(b = false, v = true)\n"
+    "     + read(v) .\n"
+    "         P()\n"
+    "     + delta;\n"
+    "\n"
+    "init P(true, false);\n"
+  );
+  check_lps2lts_specification(spec, 2, 3, 4);
+  check_lps2lts_specification(spec, 1, 1, 2, "ctau");
+}
+
 BOOST_AUTO_TEST_CASE(test_function_updates)
 {
   std::string spec(
@@ -268,6 +358,30 @@ BOOST_AUTO_TEST_CASE(test_function_updates)
     "init P(f);\n"
   );
   check_lps2lts_specification(spec, 4, 12, 5);
+}
+
+// Issue #2024: a regular summand and a confluent summand that use a summation variable with the same name must
+// not influence each other. The value of e in a(e) must not be visible in the condition of the ctau summand, and
+// computing the representative must not unbind the e in a(e) before the action is rewritten.
+BOOST_AUTO_TEST_CASE(test_confluence_shared_summation_variable)
+{
+  std::string spec(
+    "act  ctau;\n"
+    "     a: Bool;\n"
+    "\n"
+    "proc P(x: Bool) =\n"
+    "       sum e: Bool.\n"
+    "         (x && e) ->\n"
+    "         ctau .\n"
+    "         P(x = false)\n"
+    "     + sum e: Bool.\n"
+    "         a(e) .\n"
+    "         P(x = true)\n"
+    "     + delta;\n"
+    "\n"
+    "init P(false);\n"
+  );
+  check_lps2lts_specification(spec, 1, 2, 3, "ctau");
 }
 
 BOOST_AUTO_TEST_CASE(test_timed) // For bug #756
@@ -648,6 +762,35 @@ BOOST_AUTO_TEST_CASE(coins_simulate_dice)   // Example from the probabilistic ex
   check_lps2lts_specification(spec, 26, 26, 9);
 } 
 
+// Issue #2025: confluence reduction is not supported for stochastic specifications. Requesting it must not
+// silently drop the confluent summands, which would leave only the deadlocked initial state here.
+BOOST_AUTO_TEST_CASE(test_confluence_stochastic)
+{
+  std::string spec(
+    "act  ctau, a;\n"
+    "\n"
+    "proc P(n: Nat) =\n"
+    "       (n == 0) ->\n"
+    "         ctau .\n"
+    "         P(n = 1)\n"
+    "     + (n == 1) ->\n"
+    "         a .\n"
+    "         dist c: Bool[1 / 2] .\n"
+    "         P(n = if(c, 2, 3))\n"
+    "     + delta;\n"
+    "\n"
+    "init P(0);\n"
+  );
+  check_lps2lts_specification(spec, 4, 2, 3);
+
+  lps::stochastic_specification lpsspec;
+  parse_lps(spec, lpsspec);
+  BOOST_CHECK_THROW(run_generatelts(lpsspec, data::rewrite_strategy::jitty, lps::exploration_strategy::es_breadth,
+                                    lts::lts_type::lts_aut, "test_confluence_stochastic.aut", "ctau", false, 1),
+                    mcrl2::runtime_error);
+  std::remove("test_confluence_stochastic.aut");
+}
+
 BOOST_AUTO_TEST_CASE(test_whether_action_a_b_and_b_a_are_the_same)   // Related to #1595
 {
   std::string spec(
@@ -659,4 +802,116 @@ BOOST_AUTO_TEST_CASE(test_whether_action_a_b_and_b_a_are_the_same)   // Related 
   check_lps2lts_specification(spec, 1, 2, 2);
 }
 
+// The tests below check that divergence detection does not interfere with aborting the state space generation.
+// Divergence detection runs a separate depth-first search from every discovered state, and stops that search when it
+// finds a tau loop. That search used to stop by aborting the explorer, and then reset the abort flag. See #2031.
 
+static lps::explorer_options divergence_test_options(bool dfs_recursive)
+{
+  lps::explorer_options options;
+  options.rewrite_strategy = data::rewrite_strategy::jitty;
+  options.search_strategy = lps::exploration_strategy::es_breadth;
+  options.trace_prefix = "lps2lts_test_divergence";
+  options.save_at_end = true;
+  options.detect_divergence = true;
+  options.dfs_recursive = dfs_recursive;
+  return options;
+}
+
+static lts::lts_aut_t generate_aut(const std::string& lps_text, const lps::explorer_options& options)
+{
+  lps::stochastic_specification stochastic_lpsspec;
+  parse_lps(lps_text, stochastic_lpsspec);
+  lps::specification lpsspec = lps::remove_stochastic_operators(stochastic_lpsspec);
+  lts::lts_aut_t result;
+  std::string outputfile = "lps2lts_test_divergence.aut";
+  std::unique_ptr<lts::lts_builder> builder = create_lts_builder(lpsspec, options, result.type());
+  generate_state_space<false, false>(lpsspec, *builder, outputfile, options);
+  result.load(outputfile);
+  std::remove(outputfile.c_str());
+  return result;
+}
+
+// Finding a divergence must not end the generation of the state space. With the recursive search, only the first
+// divergent state was found and the LTS was truncated.
+BOOST_AUTO_TEST_CASE(test_divergence_detection_does_not_truncate_the_lts)
+{
+  std::string spec("act  a, b;\n"
+                   "proc P(n: Nat) =\n"
+                   "       (n < 3) -> a . P(n = n + 1)\n"
+                   "     + (n == 3) -> tau . P(n = 4)\n"
+                   "     + (n == 4) -> tau . P(n = 3)\n"
+                   "     + (n == 4) -> b . P(n = 0);\n"
+                   "init P(0);\n");
+  for (bool dfs_recursive: {false, true})
+  {
+    lts::lts_aut_t result = generate_aut(spec, divergence_test_options(dfs_recursive));
+    BOOST_CHECK_EQUAL(result.num_states(), 5u);
+    BOOST_CHECK_EQUAL(result.num_transitions(), 6u);
+  }
+}
+
+// An abort requested while the transitions of a state are generated must survive the divergence checks of the states
+// that are discovered after it. Here action c is found on the first transition of the initial state, and with
+// max_traces = 1 the generation is aborted. The states 2, 3 and 4 are discovered after that, and their divergence
+// checks used to undo the abort, so that the generation continued.
+BOOST_AUTO_TEST_CASE(test_divergence_detection_keeps_an_earlier_abort)
+{
+  std::string spec("act  a, b, c;\n"
+                   "proc P(n: Nat) =\n"
+                   "       (n < 40) -> c . P(n = n + 1)\n"
+                   "     + (n < 40) -> b . P(n = n + 2)\n"
+                   "     + (n < 40) -> a . P(n = n + 3)\n"
+                   "     + (n < 40) -> a . P(n = n + 4);\n"
+                   "init P(0);\n");
+  for (bool dfs_recursive: {false, true})
+  {
+    lps::explorer_options options = divergence_test_options(dfs_recursive);
+    options.detect_action = true;
+    options.trace_actions.insert(core::identifier_string("c"));
+    options.generate_traces = true;
+    options.max_traces = 1;
+    lts::lts_aut_t result = generate_aut(spec, options);
+    std::remove("lps2lts_test_divergence_act_0_c.trc");
+    BOOST_CHECK_EQUAL(result.num_states(), 5u);
+    BOOST_CHECK_EQUAL(result.num_transitions(), 4u);
+  }
+}
+
+// A depth-first search must not clear an abort that was requested before or during it, for example by the user
+// pressing Ctrl-C while the divergence detector is searching.
+BOOST_AUTO_TEST_CASE(test_depth_first_search_keeps_an_abort)
+{
+  std::string spec("act  a;\n"
+                   "proc P(n: Nat) =\n"
+                   "       (n < 3) -> a . P(n = n + 1)\n"
+                   "     + (n < 3) -> tau . P(n = n + 1);\n"
+                   "init P(0);\n");
+  lps::stochastic_specification stochastic_lpsspec;
+  parse_lps(spec, stochastic_lpsspec);
+  lps::specification lpsspec = lps::remove_stochastic_operators(stochastic_lpsspec);
+  for (bool dfs_recursive: {false, true})
+  {
+    lps::explorer_options options = divergence_test_options(dfs_recursive);
+    data::rewriter rewr
+      = lps::construct_rewriter(lpsspec, options.rewrite_strategy, options.remove_unused_rewrite_rules);
+    lps::explorer<false, false, lps::specification> explorer(lpsspec, options, rewr);
+
+    explorer.abort();
+    if (dfs_recursive)
+    {
+      explorer.generate_state_space_dfs_recursive(false);
+    }
+    else
+    {
+      explorer.generate_state_space_dfs_iterative(false);
+    }
+
+    // The exploration is still aborted, so only the initial state is discovered.
+    std::size_t number_of_states = 0;
+    explorer.generate_state_space(false,
+      [&](std::size_t /* thread_index */, const lps::state& /* s */, std::size_t /* s_index */)
+      { ++number_of_states; });
+    BOOST_CHECK_EQUAL(number_of_states, 1u);
+  }
+}

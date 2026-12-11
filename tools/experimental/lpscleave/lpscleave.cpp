@@ -11,6 +11,9 @@
 
 #include "mcrl2/data/parse.h"
 #include "mcrl2/data/join.h"
+#include "mcrl2/data/replace.h"
+#include "mcrl2/data/rewriter.h"
+#include "mcrl2/lps/detail/instantiate_global_variables.h"
 #include "mcrl2/lps/io.h"
 #include "mcrl2/utilities/input_output_output_tool.h"
 
@@ -63,6 +66,16 @@ public:
     }
     else
     {
+      // Instantiate the global variables once, so that both components use the same values for them. Otherwise,
+      // the tools that are applied to the components each choose a value, and these values need not be the same,
+      // for example for global variables that occur in the synchronising actions.
+      if (!spec.global_variables().empty())
+      {
+        mCRL2log(log::log_level_t::verbose) << "Instantiating " << spec.global_variables().size()
+                                            << " global variables." << std::endl;
+        lps::detail::instantiate_global_variables(spec);
+      }
+
       // Here, we should decide on a good cleaving, but for now the parameters are given by the user.
       auto parameters = project_parameters(spec.process().process_parameters(), m_parameters);
 
@@ -107,6 +120,10 @@ public:
 
         mCRL2log(log::log_level_t::verbose) << "parsing input file '" <<  m_invariant_filename << "'..." << std::endl;
         invariant = data::parse_data_expression(instream, spec.process().process_parameters(), spec.data());
+
+        // The invariant strengthens the conditions, which only preserves the behaviour when it holds in every
+        // reachable state, so in particular in the initial state.
+        check_invariant_in_initial_state(spec, invariant);
       }
 
       // Split the summands based on disjunctive conditions.
@@ -142,6 +159,27 @@ public:
   }
 
 protected:
+  /// \brief Throws an exception if the invariant does not rewrite to true in the initial state of spec.
+  static void check_invariant_in_initial_state(const stochastic_specification& spec, const data::data_expression& invariant)
+  {
+    data::mutable_map_substitution<> sigma;
+    const data::variable_list& parameters = spec.process().process_parameters();
+    const data::data_expression_list& values = spec.initial_process().expressions();
+    auto value = values.begin();
+    for (const data::variable& parameter : parameters)
+    {
+      sigma[parameter] = *value++;
+    }
+
+    data::rewriter rewr(spec.data());
+    const data::data_expression initial_invariant = rewr(data::replace_variables(invariant, sigma));
+    if (initial_invariant != data::sort_bool::true_())
+    {
+      throw mcrl2::runtime_error("The invariant does not hold in the initial state, it rewrites to "
+                                 + data::pp(initial_invariant) + ".");
+    }
+  }
+
   void add_options(utilities::interface_description& desc) override
   {
     super::add_options(desc);

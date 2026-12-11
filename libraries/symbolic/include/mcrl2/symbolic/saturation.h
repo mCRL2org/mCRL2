@@ -14,13 +14,17 @@
 
 #ifdef MCRL2_ENABLE_SYLVAN
 
+#include "mcrl2/symbolic/print.h"
 #include "mcrl2/symbolic/summand_group.h"
+#include "mcrl2/utilities/logger.h"
 
 #include <sylvan_ldd.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <iomanip>
 #include <limits>
 #include <vector>
 
@@ -101,9 +105,36 @@ struct saturation_context
   /// Called on any Lace worker; X is protected by the caller.
   void (*expand)(void* expand_context, std::size_t group, sylvan::MDD X) = nullptr;
   void* expand_context = nullptr;
+
+  /// \brief Progress messages (verbose): saturation reports the set of states at the first state variable after its
+  /// lower levels were saturated and after every round of firing that grew it. Such a set is a subset of the result,
+  /// and the reported sets of one pass only grow. Its size is printed at most once per progress_interval.
+  bool print_exact = false;                                                    // print the number of states exactly
+  std::chrono::steady_clock::duration progress_interval = std::chrono::seconds(1);
+
+  // Set by saturate. Only the task that saturates the whole set at the first state variable reads or updates
+  // progress_due, and at most one such task runs at a time.
+  std::chrono::steady_clock::time_point progress_start;
+  mutable std::chrono::steady_clock::time_point progress_due;
 };
 
 namespace detail {
+
+/// \brief Prints the number of states explored so far (call it when saturation_progress_due holds).
+/// \param count The number of states in the set at the first state variable.
+inline void print_saturation_progress(const saturation_context& ctx, long double count)
+{
+  const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+  ctx.progress_due = now + ctx.progress_interval;
+  mCRL2log(mcrl2::log::log_level_t::verbose) << "explored at least " << std::setw(12) << print_count(count, ctx.print_exact)
+    << " states (time = " << std::setprecision(2) << std::fixed << std::chrono::duration<double>(now - ctx.progress_start).count() << "s)" << std::endl;
+}
+
+/// \returns Whether a progress message is due.
+inline bool saturation_progress_due(const saturation_context& ctx)
+{
+  return mcrl2::log::mCRL2logEnabled(mcrl2::log::log_level_t::verbose) && std::chrono::steady_clock::now() >= ctx.progress_due;
+}
 
 // The Lace task macros define functions that are not inline, so give them
 // internal linkage to keep this header usable in more than one translation unit.
@@ -153,6 +184,13 @@ TASK_5(MDD, symbolic_go_sat, const saturation_context*, ctx, MDD, set, std::size
     {
       prev = set;
       set = CALL(symbolic_go_sat, ctx, set, first + n, depth, count - n);
+      // At depth 0 this is the whole set of states saturation has found so far: the else branches below keep
+      // first, so only the root call reaches this branch at depth 0. Counting may garbage collect; set is protected.
+      const MDD saturated = set;
+      if (depth == 0 && saturation_progress_due(*ctx))
+      {
+        print_saturation_progress(*ctx, CALL(lddmc_satcount, set));
+      }
       for (std::size_t i = 0; i < n; i++)
       {
         const saturation_relation& r = ctx->rels[first + i];
@@ -177,6 +215,10 @@ TASK_5(MDD, symbolic_go_sat, const saturation_context*, ctx, MDD, set, std::size
         lddmc_refs_push(rel);
         set = CALL(lddmc_relprod_union, set, rel, r.topmeta.get(), set);
         lddmc_refs_pop(1);
+      }
+      if (depth == 0 && set != saturated && saturation_progress_due(*ctx))
+      {
+        print_saturation_progress(*ctx, CALL(lddmc_satcount, set));
       }
     }
     lddmc_refs_popptr(2);
@@ -220,6 +262,8 @@ inline sylvan::ldds::ldd saturate(saturation_context& ctx, const sylvan::ldds::l
   {
     ctx.opid = sylvan::cache_next_opid();
   }
+  ctx.progress_start = std::chrono::steady_clock::now();
+  ctx.progress_due = ctx.progress_start + ctx.progress_interval;
   ldd result = X;
   calls = 0;
   for (;;)

@@ -12,6 +12,7 @@
 #ifndef MCRL2_PBES_PBESINST_LAZY_H
 #define MCRL2_PBES_PBESINST_LAZY_H
 
+#include <atomic>
 #include <optional>
 #include <string>
 #include <thread>
@@ -172,12 +173,13 @@ class pbesinst_lazy_algorithm
     // \brief Returns a status message about the progress
     virtual std::optional<std::string> status_message(std::size_t equation_count)
     {
-      static time_t log_time = 0;
+      static std::atomic<std::time_t> log_time = 0;
       time_t local_time;
-      if (std::time(&local_time)>log_time)
+      std::time(&local_time);
+      if (local_time>log_time.load(std::memory_order_relaxed))
       {
-        log_time=local_time;
         std::ostringstream out;
+        log_time.store(local_time,std::memory_order_relaxed);
         out << "Generated " << equation_count << " BES equations" << std::endl;
         return out.str();
       }

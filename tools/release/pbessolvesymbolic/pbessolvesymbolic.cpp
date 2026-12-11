@@ -68,7 +68,8 @@ namespace mcrl2::pbes_system
 namespace detail
 {
 
-/// \brief Computes the LDD cube for the vertex X, i.e. [index(name), index(param_0), ...].
+/// \brief Computes the LDD cube for the vertex X, i.e. the state vector [name, param_0, ...] of X
+///        stored in the variable order: level i holds index(state[variable_order[i]]).
 /// \returns false if X is not a vertex of the symbolic game, because its name is not in propvar_map
 ///          or one of its parameter values is not in data_index; the contents of cube are then
 ///          unspecified.
@@ -81,6 +82,7 @@ namespace detail
 inline bool vertex_cube(const propositional_variable_instantiation& X,
   const std::vector<symbolic::data_expression_index>& data_index,
   const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map,
+  const std::vector<std::size_t>& variable_order,
   std::vector<std::uint32_t>& cube)
 {
   cube.clear();
@@ -92,30 +94,30 @@ inline bool vertex_cube(const propositional_variable_instantiation& X,
     return false;
   }
 
-  std::size_t name_index = data_index[0].index(propvar_it->second);
-  if (name_index == symbolic::data_expression_index::npos)
+  std::vector<data::data_expression> state;
+  state.reserve(variable_order.size());
+  state.push_back(propvar_it->second);
+  state.insert(state.end(), X.parameters().begin(), X.parameters().end());
+  if (state.size() != variable_order.size())
   {
     return false;
   }
-  cube.push_back(static_cast<std::uint32_t>(name_index));
 
-  std::size_t i = 1;
-  for (const data::data_expression& param: X.parameters())
+  for (std::size_t level = 0; level < variable_order.size(); ++level)
   {
-    std::size_t param_index = data_index[i].index(param);
-    if (param_index == symbolic::data_expression_index::npos)
+    std::size_t value_index = data_index[level].index(state[variable_order[level]]);
+    if (value_index == symbolic::data_expression_index::npos)
     {
       return false;
     }
-    cube.push_back(static_cast<std::uint32_t>(param_index));
-    ++i;
+    cube.push_back(static_cast<std::uint32_t>(value_index));
   }
   return true;
 }
 
 /// \brief Interleaves the cubes of two vertices into the cube for the edge between them, i.e.
-///        [index(name_X), index(name_Y), index(param_X_0), index(param_Y_0), ...], which is the
-///        encoding that pbesreach uses for the edge relation and hence for the strategy.
+///        [X_cube[0], Y_cube[0], X_cube[1], Y_cube[1], ...], which is the encoding that pbesreach
+///        uses for the edge relation and hence for the strategy.
 inline void interleave(const std::vector<std::uint32_t>& X_cube,
   const std::vector<std::uint32_t>& Y_cube,
   std::vector<std::uint32_t>& cube)
@@ -140,6 +142,7 @@ public:
     bool _alpha,
     const std::unordered_map<core::identifier_string, data::data_expression>& _propvar_map,
     const std::vector<symbolic::data_expression_index>& _data_index,
+    const std::vector<std::size_t>& _variable_order,
     const sylvan::ldds::ldd& Valpha_,
     const sylvan::ldds::ldd& S,
     bool _determinize_strategy = true,
@@ -150,6 +153,7 @@ public:
       Valpha(Valpha_),
       determinize_strategy(_determinize_strategy),
       data_index(_data_index),
+      variable_order(_variable_order),
       propvar_map(_propvar_map),
       X_false(p.equations()[p.equations().size() - 2].variable().name()),
       X_true(p.equations()[p.equations().size() - 1].variable().name())
@@ -162,7 +166,7 @@ public:
     const pbes_expression& phi) override
   {
     return compose_substitutions(X_false_X_true_substitution(X_false, X_true),
-      compose_substitutions(rewrite_star_substitution(data_index, propvar_map, strategy, Valpha, X, alpha),
+      compose_substitutions(rewrite_star_substitution(data_index, propvar_map, variable_order, strategy, Valpha, X, alpha),
         pbesinst_structure_graph_algorithm::phi_substitution(thread_index, symbol, X, phi)));
   }
 
@@ -199,7 +203,7 @@ public:
     // to be kept. As in rewrite_star_substitution, an unresolvable cube means that X is unknown to
     // the symbolic exploration, which must never be grounds for pruning.
     std::vector<std::uint32_t> X_cube;
-    if (!detail::vertex_cube(X, data_index, propvar_map, X_cube) || !sylvan::ldds::member_cube(Valpha, X_cube))
+    if (!detail::vertex_cube(X, data_index, propvar_map, variable_order, X_cube) || !sylvan::ldds::member_cube(Valpha, X_cube))
     {
       return;
     }
@@ -214,7 +218,7 @@ public:
     for (const propositional_variable_instantiation& Y: find_propositional_variable_instantiations(psi))
     {
       if (!find_free_variables(Y).empty() || mcrl2::pbes_system::detail::is_counter_example_name(Y.name())
-          || !detail::vertex_cube(Y, data_index, propvar_map, Y_cube))
+          || !detail::vertex_cube(Y, data_index, propvar_map, variable_order, Y_cube))
       {
         continue;
       }
@@ -240,7 +244,7 @@ public:
 
     pbes_system::simplify_rewriter simplify;
     pbes_expression reduced;
-    simplify(reduced, psi, keep_one_successor_substitution(data_index, propvar_map, chosen, alpha));
+    simplify(reduced, psi, keep_one_successor_substitution(data_index, propvar_map, variable_order, chosen, alpha));
 
     // There should be at least one disjunct / conjunct that
     // survives to ensure that player alpha wins.
@@ -255,6 +259,7 @@ private:
   sylvan::ldds::ldd Valpha;
   bool determinize_strategy;
   const std::vector<symbolic::data_expression_index>& data_index;
+  const std::vector<std::size_t>& variable_order;
   const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map;
   const core::identifier_string& X_false;
   const core::identifier_string& X_true;
@@ -292,6 +297,7 @@ private:
   {
     const std::vector<symbolic::data_expression_index>& data_index;
     const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map;
+    const std::vector<std::size_t>& variable_order;
     const propositional_variable_instantiation& chosen;
     const bool alpha;
 
@@ -299,10 +305,12 @@ private:
 
     keep_one_successor_substitution(const std::vector<symbolic::data_expression_index>& data_index,
       const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map,
+      const std::vector<std::size_t>& variable_order,
       const propositional_variable_instantiation& chosen,
       bool alpha)
       : data_index(data_index),
         propvar_map(propvar_map),
+        variable_order(variable_order),
         chosen(chosen),
         alpha(alpha)
     {}
@@ -313,7 +321,7 @@ private:
       // that are not closed, and anything that is unknown to the symbolic exploration.
       if (Y == chosen || !find_free_variables(Y).empty()
           || mcrl2::pbes_system::detail::is_counter_example_name(Y.name())
-          || !detail::vertex_cube(Y, data_index, propvar_map, cube))
+          || !detail::vertex_cube(Y, data_index, propvar_map, variable_order, cube))
       {
         return Y;
       }
@@ -330,6 +338,7 @@ private:
 
     const std::vector<symbolic::data_expression_index>& data_index;
     const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map;
+    const std::vector<std::size_t>& variable_order;
     const sylvan::ldds::ldd& strategy;
     const sylvan::ldds::ldd& Valpha;
     const propositional_variable_instantiation& X;
@@ -345,12 +354,14 @@ private:
 
     rewrite_star_substitution(const std::vector<symbolic::data_expression_index>& data_index,
       const std::unordered_map<core::identifier_string, data::data_expression>& propvar_map,
+      const std::vector<std::size_t>& variable_order,
       const sylvan::ldds::ldd& strategy,
       const sylvan::ldds::ldd& Valpha,
       const propositional_variable_instantiation& X,
       bool alpha)
       : data_index(data_index),
         propvar_map(propvar_map),
+        variable_order(variable_order),
         strategy(strategy),
         Valpha(Valpha),
         X(X),
@@ -361,7 +372,7 @@ private:
       // knowingly absent from propvar_map. Recognising them here keeps a failure of vertex_cube a
       // reliable indication that the two instantiations have gone out of step.
       m_X_is_counter_example = mcrl2::pbes_system::detail::is_counter_example_name(X.name());
-      m_X_known = !m_X_is_counter_example && detail::vertex_cube(X, data_index, propvar_map, m_X_cube);
+      m_X_known = !m_X_is_counter_example && detail::vertex_cube(X, data_index, propvar_map, variable_order, m_X_cube);
       m_X_is_alpha = m_X_known && sylvan::ldds::member_cube(Valpha, m_X_cube);
     }
 
@@ -403,7 +414,7 @@ private:
         // which happens when the exploration was partial, then it certainly is not: the strategy is
         // winning within the explored part, so player alpha never needs an edge that leaves it.
         bool in_strategy = false;
-        if (detail::vertex_cube(Y, data_index, propvar_map, Y_cube))
+        if (detail::vertex_cube(Y, data_index, propvar_map, variable_order, Y_cube))
         {
           detail::interleave(m_X_cube, Y_cube, singleton);
           in_strategy = sylvan::ldds::member_cube(strategy, singleton);
@@ -603,6 +614,7 @@ void solve(pbes_system::pbes pbesspec,
           pbes_system::symbolic_parity_game G(reach.pbes(),
             reach.summand_groups(),
             reach.data_index(),
+            reach.propvar_level(),
             reach.V(),
             options_.no_relprod,
             options_.chaining,
@@ -650,6 +662,7 @@ void solve(pbes_system::pbes pbesspec,
       pbes_system::symbolic_parity_game G(reach.pbes(),
         reach.summand_groups(),
         reach.data_index(),
+        reach.propvar_level(),
         V,
         options_.no_relprod,
         options_.chaining,
@@ -727,6 +740,7 @@ void solve(pbes_system::pbes pbesspec,
           !result,
           reach.propvar_map(),
           reach.data_index(),
+          reach.variable_order(),
           G.players(V)[result ? 0 : 1],
           result ? *solution.strategy[0] : *solution.strategy[1], // NOLINT(bugprone-unchecked-optional-access)
           options_.determinize_strategy,

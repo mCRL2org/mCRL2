@@ -1,4 +1,4 @@
-// Author(s): Wieger Wesselink 
+// Author(s): Jeroen Keiren, Wieger Wesselink
 // Copyright: see the accompanying file COPYING or copy at
 // https://github.com/mCRL2org./mCRL2/blob/master/COPYING
 //
@@ -14,6 +14,7 @@
 
 #include <optional>
 #include <random>
+#include <ranges>
 #include <thread>
 #include <type_traits>
 #include <condition_variable>
@@ -45,6 +46,12 @@
 #endif
 
 namespace mcrl2::lps {
+
+/// \brief The default stop condition of the depth-first searches of the explorer: never stop early.
+struct never_stop
+{
+  bool operator()() const { return false; }
+};
 
 template <bool Stochastic, bool Timed, typename Specification>
 class explorer: public abortable
@@ -88,6 +95,7 @@ class explorer: public abortable
     std::size_t m_n; // m_n = m_process_parameters.size()
     data::data_expression_list m_initial_state;
     lps::stochastic_distribution m_initial_distribution;
+    // Only written before the exploration threads start.
     bool m_recursive = false;
     std::vector<explorer_summand> m_regular_summands;
     std::vector<explorer_summand> m_confluent_summands;
@@ -99,8 +107,6 @@ class explorer: public abortable
 
     indexed_set_for_states_type m_discovered;
 
-    // used by make_timed_state, to avoid needless creation of vectors
-    mutable std::vector<data::data_expression> timed_state;
 
 #ifdef MCRL2_USE_CONTROL_FLOW
     using active_cfg_vertices_type = boost::container::small_vector<std::size_t, 64>;
@@ -151,21 +157,18 @@ class explorer: public abortable
 
     // Find a unique representative in the confluent tau-graph reachable from u0.
     template <typename SummandSequence>
-    state find_representative(state& u0, 
-                              const SummandSequence& summands, 
+    state find_representative(state& u0,
+                              const SummandSequence& summands,
                               data::mutable_indexed_substitution<>& sigma,
-                              data::rewriter& rewr, 
+                              data::rewriter& rewr,
                               data::enumerator_algorithm<>& enumerator,
                               data::enumerator_identifier_generator& id_generator)
     {
-      bool recursive_undo = m_recursive;
-      m_recursive = true;
       data::data_expression_list process_parameter_undo = process_parameter_values(sigma);
-      state result = lps::find_representative(u0, 
-                                              [&](const state& u) 
+      state result = lps::find_representative(u0,
+                                              [&](const state& u)
                                               { return generate_successors(u, summands, sigma, rewr, enumerator, id_generator); });
       set_process_parameter_values(process_parameter_undo, sigma);
-      m_recursive = recursive_undo;
       return result;
     }
 
@@ -395,6 +398,7 @@ class explorer: public abortable
 
     // Generates outgoing transitions for a summand, and reports them via the callback function report_transition.
     // It is assumed that the substitution sigma contains the assignments corresponding to the current state.
+    // If recursive is true, this call may be nested in another enumeration: the id generator is not cleared.
     template <bool ReportActions = true, typename SummandSequence, typename ReportTransition = utilities::skip>
     void generate_transitions(
       const explorer_summand& summand,
@@ -406,6 +410,7 @@ class explorer: public abortable
       atermpp::aterm key,
       data::enumerator_algorithm<>& enumerator,
       data::enumerator_identifier_generator& id_generator,
+      bool recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
       const std::optional<active_cfg_vertices_type>& active_cfg_vertices,
 #endif
@@ -437,30 +442,41 @@ class explorer: public abortable
           else
           {
             compute_state(s1, summand.next_state, sigma, rewr);
+          }
+
+          [[maybe_unused]] lps::multi_action a;
+          if constexpr (ReportActions)
+          {
+            a = m_options.rewrite_actions ? rewrite_action(summand.multi_action, sigma, rewr) : summand.multi_action;
+          }
+
+          // find_representative enumerates the confluent summands using the same substitution sigma. Hence it must
+          // be called after everything that depends on the summation variables of this summand has been computed,
+          // and these variables must be unbound first. Otherwise a confluent summand with a summation variable of
+          // the same name would see its value, and would unbind it when its own variable is removed.
+          if constexpr (!Stochastic)
+          {
             if (!confluent_summands.empty())
             {
+              if (variables_are_assigned_to_sigma)
+              {
+                data::remove_assignments(sigma, summand.variables);
+                variables_are_assigned_to_sigma = false;
+              }
               s1 = find_representative(s1, confluent_summands, sigma, rewr, enumerator, id_generator);
             }
           }
 
           if constexpr (ReportActions)
           {
-            if (m_options.rewrite_actions)
-            {
-              lps::multi_action a = rewrite_action(summand.multi_action, sigma, rewr);
-              report_transition(a, s1);
-            }
-            else
-            {
-              report_transition(summand.multi_action, s1);
-            }
+            report_transition(a, s1);
           }
           else
           {
             report_transition(s1);
           }
 
-          if (m_recursive && variables_are_assigned_to_sigma)
+          if (recursive && variables_are_assigned_to_sigma)
           {
             data::remove_assignments(sigma, summand.variables);
             variables_are_assigned_to_sigma = false;
@@ -561,7 +577,7 @@ class explorer: public abortable
           }
         };
 
-      if (!m_recursive)
+      if (!recursive)
       {
         id_generator.clear();
       }
@@ -634,7 +650,7 @@ class explorer: public abortable
         }
       }
 
-      if (!m_recursive && variables_are_assigned_to_sigma)
+      if (!recursive && variables_are_assigned_to_sigma)
       {
         data::remove_assignments(sigma, summand.variables);
       }
@@ -652,6 +668,7 @@ class explorer: public abortable
     {
       data::data_expression condition;   // This variable is used often, and it is time consuming to declare it too often.
       state_type state_;                  // The same holds for this variable. 
+      state s1_at_t1;                     // And for the timed successor state.
       atermpp::aterm key;
       std::list<transition> transitions;
       data::add_assignments(sigma, m_process_parameters, s);
@@ -670,6 +687,7 @@ class explorer: public abortable
           key,
           enumerator,
           id_generator,
+          m_recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
           active_cfg_vertices,
 #endif
@@ -683,8 +701,8 @@ class explorer: public abortable
                 return;
               }
               const data::data_expression& t1 = a.has_time() ? a.time() : t;
-              make_timed_state(state_, s1, t1);
-              transitions.emplace_back(a, state_);
+              make_timed_state(s1_at_t1, s1, t1);
+              transitions.emplace_back(a, s1_at_t1);
             }
             else
             {
@@ -728,6 +746,7 @@ class explorer: public abortable
           key,
           enumerator,
           id_generator,
+          true, // recursive: called from find_representative
 #ifdef MCRL2_USE_CONTROL_FLOW
           active_cfg_vertices,
 #endif
@@ -776,6 +795,16 @@ class explorer: public abortable
     }
 
   private:
+    /// \brief Returns true if a depth-first search must stop, for one of two separate reasons:
+    /// - the whole exploration is aborted (abort(), e.g. on Ctrl-C). A search must not reset this, as it cannot tell
+    ///   who requested it;
+    /// - the caller is done with this search (stop_search(), e.g. a loop was found). The exploration continues.
+    template <typename StopSearch>
+    bool search_must_stop(const StopSearch& stop_search) const
+    {
+      return m_must_abort || stop_search();
+    }
+
     bool is_confluent_tau(const multi_action& a)
     {
       if (a.actions().empty())
@@ -829,17 +858,27 @@ class explorer: public abortable
       const data::variable_list& params = m_global_lpsspec.process().process_parameters();
       m_process_parameters = std::vector<data::variable>(params.begin(), params.end());
       m_n = m_process_parameters.size();
-      timed_state.resize(m_n + 1);
       m_initial_state = m_global_lpsspec.initial_process().expressions();
       m_initial_distribution = initial_distribution(m_global_lpsspec);
 
-      // Split the summands in regular and confluent summands
+      // Representatives are only computed for non-stochastic specifications. For a stochastic specification the
+      // confluent summands would therefore not be explored at all, so refuse confluence reduction.
+      if constexpr (Stochastic)
+      {
+        if (m_options.confluence)
+        {
+          throw mcrl2::runtime_error("Confluence reduction is not supported for stochastic specifications.");
+        }
+      }
+
+      // Split the summands in regular and confluent summands. Only do so if confluence reduction is requested;
+      // otherwise an ordinary action that happens to have the name of the confluence action would be prioritised.
       const auto& lpsspec_summands = m_global_lpsspec.process().action_summands();
       for (std::size_t i = 0; i < lpsspec_summands.size(); i++)
       {
         const auto& summand = lpsspec_summands[i];
         caching cache_strategy = m_options.cached ? (m_options.global_cache ? lps::caching::global : lps::caching::local) : lps::caching::none;
-        if (is_confluent_tau(summand.multi_action()))
+        if (m_options.confluence && is_confluent_tau(summand.multi_action()))
         {
           m_confluent_summands.emplace_back(summand, i, m_global_lpsspec.process().process_parameters(), cache_strategy);
         }
@@ -849,13 +888,14 @@ class explorer: public abortable
         }
       }
 
-      // Initialize the read/write projections
+      // Initialize the read/write projections. The patterns are indexed by the position of the summand in the LPS,
+      // which differs from its position in m_regular_summands if a confluent summand precedes it.
       if (m_options.use_projections)
       {
         auto [R, W] = compute_read_write_patterns_separated(lpsspec);
-        for (std::size_t i = 0; i < m_regular_summands.size(); ++i)
+        for (explorer_summand& summand: m_regular_summands)
         {
-          m_regular_summands[i].set_projection_attributes(R[i], W[i]);
+          summand.set_projection_attributes(R[summand.index], W[summand.index]);
         }
       }
     }
@@ -908,12 +948,15 @@ class explorer: public abortable
                        m_global_sigma, m_global_rewr, m_global_enumerator, m_global_id_generator);
     }
 
-    // Returns the concatenation of s and [t]
+    // Returns the concatenation of s and [t]. Without a buffer, so that threads can call it concurrently.
     void make_timed_state(state& result, const state& s, const data::data_expression& t) const
     {
-      std::copy(s.begin(), s.end(), timed_state.begin());
-      timed_state.back() = t;
-      lps::make_state(result, timed_state.begin(), m_n + 1);
+      assert(&result != &s); // result is used as temporary store and cannot match s.
+      state::iterator i = s.begin();
+      lps::make_state(result,
+        std::views::iota(std::size_t{0}).begin(),
+        m_n + 1,
+        [&](data::data_expression& r, std::size_t k) { r = k < m_n ? *i++ : t; });
     }
 
     state_type make_state(const state& s) const
@@ -1029,6 +1072,7 @@ class explorer: public abortable
           key,
           enumerator,
           id_generator,
+          m_recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
           active_cfg_vertices,
 #endif
@@ -1089,6 +1133,7 @@ class explorer: public abortable
         d0,
         enumerator,
         id_generator,
+        m_recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
         active_cfg_vertices,
 #endif
@@ -1104,6 +1149,7 @@ class explorer: public abortable
 
     // --- Recursive DFS (core) ---------------------------------------------
     // pre: s0 is in normal form
+    // Stops when search_must_stop(stop_search) holds. To end only this search, use stop_search, not abort().
     // N.B. Does not support stochastic specifications!
     template <
       typename SummandSequence,
@@ -1112,7 +1158,8 @@ class explorer: public abortable
       typename TreeEdge = utilities::skip,
       typename BackEdge = utilities::skip,
       typename ForwardOrCrossEdge = utilities::skip,
-      typename FinishState = utilities::skip
+      typename FinishState = utilities::skip,
+      typename StopSearch = never_stop
     >
     void generate_state_space_dfs_recursive(
       const state& s0,
@@ -1125,7 +1172,8 @@ class explorer: public abortable
       TreeEdge tree_edge = TreeEdge(),
       BackEdge back_edge = BackEdge(),
       ForwardOrCrossEdge forward_or_cross_edge = ForwardOrCrossEdge(),
-      FinishState finish_state = FinishState()
+      FinishState finish_state = FinishState(),
+      StopSearch stop_search = StopSearch()
     );
 
     // --- Recursive DFS (entry point) ---------------------------------------
@@ -1149,6 +1197,7 @@ class explorer: public abortable
 
     // --- Iterative DFS (core) ----------------------------------------------
     // pre: s0 is in normal form
+    // Stops in the same way as the recursive DFS, see above.
     // N.B. Does not support stochastic specifications!
     template <
       typename SummandSequence,
@@ -1157,7 +1206,8 @@ class explorer: public abortable
       typename TreeEdge = utilities::skip,
       typename BackEdge = utilities::skip,
       typename ForwardOrCrossEdge = utilities::skip,
-      typename FinishState = utilities::skip
+      typename FinishState = utilities::skip,
+      typename StopSearch = never_stop
     >
     void generate_state_space_dfs_iterative(
       const state& s0,
@@ -1169,7 +1219,8 @@ class explorer: public abortable
       TreeEdge tree_edge = TreeEdge(),
       BackEdge back_edge = BackEdge(),
       ForwardOrCrossEdge forward_or_cross_edge = ForwardOrCrossEdge(),
-      FinishState finish_state = FinishState()
+      FinishState finish_state = FinishState(),
+      StopSearch stop_search = StopSearch()
     );
 
     // --- Iterative DFS (entry point) ---------------------------------------

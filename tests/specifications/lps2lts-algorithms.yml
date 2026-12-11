@@ -22,7 +22,7 @@ tools:
   t3:
     input: [l2]
     output: [l4]
-    args: [--threads=8]
+    args: []
     name: lps2lts
 
 result: |

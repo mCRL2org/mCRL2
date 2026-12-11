@@ -154,35 +154,35 @@ data_specification simplifier::norm_rules_spec()
   return ad_hoc_data;
 }
 
-simplifier* get_simplifier_instance(const simplifier_mode& mode, const rewriter& rewr, const rewriter& proving_rewr, const variable_list& process_parameters, const data_specification& dataspec,
+std::unique_ptr<simplifier> get_simplifier_instance(const simplifier_mode& mode, const rewriter& rewr, const rewriter& proving_rewr, const variable_list& process_parameters, const data_specification& dataspec,
   const std::map< variable, std::pair<data_expression, data_expression> >& lu_map)
 {
   switch(mode)
   {
     case simplify_fm:
-      return new simplifier_fourier_motzkin(rewr, proving_rewr, dataspec);
+      return std::make_unique<simplifier_fourier_motzkin>(rewr, proving_rewr, dataspec);
 #ifdef DBM_PACKAGE_AVAILABLE
     case simplify_dbm:
-      return new simplifier_dbm(rewr, proving_rewr, process_parameters, dataspec, lu_map);
+      return std::make_unique<simplifier_dbm>(rewr, proving_rewr, process_parameters, dataspec, lu_map);
 #endif
     case simplify_finite_domain:
-      return new simplifier_mdd(rewr, proving_rewr, dataspec);
+      return std::make_unique<simplifier_mdd>(rewr, proving_rewr, dataspec);
     case simplify_identity:
-      return new simplifier_identity(rewr, proving_rewr);
+      return std::make_unique<simplifier_identity>(rewr, proving_rewr);
     case simplify_auto:
     {
       if(std::find_if(process_parameters.begin(), process_parameters.end(), [&](const variable& v){ return v.sort() == sort_real::real_();}) != process_parameters.end())
       {
 #ifdef DBM_PACKAGE_AVAILABLE
-        return new simplifier_dbm(rewr, proving_rewr, process_parameters, dataspec, lu_map);
+        return std::make_unique<simplifier_dbm>(rewr, proving_rewr, process_parameters, dataspec, lu_map);
 #else
-        return new simplifier_fourier_motzkin(rewr, proving_rewr, dataspec);
+        return std::make_unique<simplifier_fourier_motzkin>(rewr, proving_rewr, dataspec);
         (void) lu_map;
 #endif
       }
       else
       {
-        return new simplifier_mdd(rewr, proving_rewr, dataspec);
+        return std::make_unique<simplifier_mdd>(rewr, proving_rewr, dataspec);
       }
     }
     default:

@@ -51,6 +51,7 @@ namespace mcrl2::lps
       state current_state;
       data::data_expression condition;   // The condition is used often, and it is effective not to declare it whenever it is used.
       state_type state_;                 // The same holds for state.
+      state s1_at_t1;                    // And for the timed successor state.
       std::vector<state> dummy;
       std::unique_ptr<todo_set> thread_todo=make_todo_set(dummy.begin(),dummy.end()); // The new states for each process are temporarily stored in this vector for each thread. 
       atermpp::aterm key;
@@ -94,6 +95,7 @@ namespace mcrl2::lps
                 key,
                 thread_enumerator,
                 thread_id_generator,
+                m_recursive,
 #ifdef MCRL2_USE_CONTROL_FLOW
                 active_cfg_vertices,
 #endif
@@ -136,10 +138,10 @@ namespace mcrl2::lps
                       {   
                         const data::data_expression& t = current_state[m_n];
                         const data::data_expression& t1 = a.has_time() ? a.time() : t;
-                        make_timed_state(state_, s1, t1);
-                        s1_index = discovered.insert(state_, thread_index).first;
-                        discover_state(thread_index, state_, s1_index);
-                        thread_todo->insert(state_);
+                        make_timed_state(s1_at_t1, s1, t1);
+                        s1_index = discovered.insert(s1_at_t1, thread_index).first;
+                        discover_state(thread_index, s1_at_t1, s1_index);
+                        thread_todo->insert(s1_at_t1);
                       } 
                     }
                     else
@@ -372,7 +374,9 @@ namespace mcrl2::lps
         }
         if constexpr (Timed)
         {
-          make_timed_state(s0, s0, data::sort_real::real_zero());
+          state s0_at_0;
+          make_timed_state(s0_at_0, s0, data::sort_real::real_zero());
+          s0 = s0_at_0;
         }
       }
       generate_state_space(recursive, s0, m_regular_summands, m_confluent_summands, m_discovered, discover_state, 

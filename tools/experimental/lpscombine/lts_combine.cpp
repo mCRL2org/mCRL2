@@ -135,7 +135,7 @@ void mcrl2::combine_lts(lts::lts_lts_t& left_lts,
   queue.push(initial); 
 
   // Progress monitor.
-  lts::detail::progress_monitor progress_monitor(lps::exploration_strategy::es_breadth);
+  lts::detail::progress_monitor progress_monitor(lps::exploration_strategy::es_breadth, 1);
 
   // Start writing the LTS.
   atermpp::binary_aterm_ostream output(stream);
@@ -171,7 +171,7 @@ void mcrl2::combine_lts(lts::lts_lts_t& left_lts,
           queue.push(new_state);
         }
 
-        progress_monitor.examine_transition();
+        progress_monitor.examine_transition(0);
         lts::write_transition(output, state_index, left_label, new_state);
       }
       else
@@ -195,7 +195,7 @@ void mcrl2::combine_lts(lts::lts_lts_t& left_lts,
             }
 
             // Add the transition with the remaining actions on each label.
-            progress_monitor.examine_transition();
+            progress_monitor.examine_transition(0);
             lts::write_transition(output, state_index,
               lps::multi_action(left_label.actions() + right_label.actions(), data::undefined_real()), new_state);
           }
@@ -219,12 +219,12 @@ void mcrl2::combine_lts(lts::lts_lts_t& left_lts,
           queue.push(new_state);
         }
 
-        progress_monitor.examine_transition();
+        progress_monitor.examine_transition(0);
         lts::write_transition(output, state_index, right_label, new_state);
       }
     }
 
-    progress_monitor.finish_state(states.size(), queue.size(), 1);
+    progress_monitor.finish_state(0, states.size(), queue.size(), 1);
   }
 
   progress_monitor.finish_exploration(states.size(), 1);

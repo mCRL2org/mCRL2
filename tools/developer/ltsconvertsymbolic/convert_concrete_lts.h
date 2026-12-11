@@ -48,7 +48,7 @@ class convert_concrete_lts
 {
   public:
     convert_concrete_lts(const lps::symbolic_lts& lts, std::unique_ptr<lts::lts_builder> builder)
-      : m_lts(lts), m_builder(std::move(builder)), m_progress_monitor(mcrl2::lps::exploration_strategy::es_none)
+      : m_lts(lts), m_builder(std::move(builder)), m_progress_monitor(mcrl2::lps::exploration_strategy::es_none, 1)
     {
       m_number_of_states = satcount(m_lts.states);
     }
@@ -119,7 +119,7 @@ inline void explore_transition(callback_context& p, const std::uint32_t* x, std:
   lps::state target_state(array2state(p.algorithm.m_lts.data_index, target.data(), p.state_size));
   std::size_t target_index = p.algorithm.m_discovered.insert(target_state).first;
 
-  p.algorithm.m_progress_monitor.examine_transition();
+  p.algorithm.m_progress_monitor.examine_transition(0);
   p.algorithm.m_builder->add_transition(p.state_index, action_label, target_index);
 }
 
@@ -158,7 +158,7 @@ void explore_state_callback(WorkerP*, Task*, std::uint32_t* x, std::size_t n, vo
     explore_transitions(context, group.L.get(), transition.data(), 0);
   }
 
-  algorithm.m_progress_monitor.finish_state(algorithm.m_discovered.size(), algorithm.m_number_of_states - algorithm.m_discovered.size(), 1);
+  algorithm.m_progress_monitor.finish_state(0, algorithm.m_discovered.size(), algorithm.m_number_of_states - algorithm.m_discovered.size(), 1);
 }
 
 } // namespace mcrl2
