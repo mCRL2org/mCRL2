@@ -1001,3 +1001,34 @@ BOOST_AUTO_TEST_CASE(test_detect_multiaction_timed_trace)
     "test_detect_multiaction_timed_trace",
     {"a(0) @ 1", "a(1) @ 2"});
 }
+
+// The loop trace of a divergence runs from the divergent state through the loop of internal transitions, also
+// if there is a visible transition between two of its states.
+BOOST_AUTO_TEST_CASE(test_divergence_traces)
+{
+  const std::string prefix = "test_divergence_traces";
+  const std::string filename = prefix + "_divergence_0.trc";
+  const std::string loop_filename = prefix + "_divergence_loop0.trc";
+  std::remove(filename.c_str());
+  std::remove(loop_filename.c_str());
+
+  const lps::specification lpsspec
+    = lps::parse_linear_process_specification("act a, b, c;\n"
+                                              "proc P(n: Nat) = (n < 2) -> a . P(n = n + 1)\n"
+                                              "               + (n == 2) -> a . P(n = 3)\n"
+                                              "               + (n == 2) -> b . P(n = 3)\n"
+                                              "               + (n == 3) -> b|c . P(n = 2)\n"
+                                              "               + (n == 3) -> a . P(n = 0);\n"
+                                              "init P(0);\n");
+  lps::explorer_options options;
+  options.search_strategy = lps::exploration_strategy::es_breadth;
+  options.detect_divergence = true;
+  options.actions_internal_for_divergencies = {core::identifier_string("b"), core::identifier_string("c")};
+  options.trace_prefix = prefix;
+  options.generate_traces = true;
+  options.max_traces = 1;
+  explore<false>(lpsspec, options);
+
+  BOOST_CHECK(load_trace_actions(filename) == std::vector<std::string>({"a", "a"}));
+  BOOST_CHECK(load_trace_actions(loop_filename) == std::vector<std::string>({"b", "b|c"}));
+}

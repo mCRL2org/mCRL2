@@ -92,6 +92,7 @@ class trace_constructor
   protected:
     Explorer& m_explorer;
     std::map<lps::state, lps::state> m_backpointers;
+    std::map<lps::state, lps::multi_action> m_actions; // the actions of the edges added with an action
 
     // Finds a transition s0 --a--> s1, and returns a.
     lps::multi_action find_action(const lps::state& s0, 
@@ -143,7 +144,8 @@ class trace_constructor
         }
         const lps::state& s0 = i->second;
         states.push_front(s0);
-        actions.push_front(find_action(s0, s1));
+        auto j = m_actions.find(s1);
+        actions.push_front(j == m_actions.end() ? find_action(s0, s1) : j->second);
       }
 
       class trace tr;
@@ -162,9 +164,17 @@ class trace_constructor
       m_backpointers[s1] = s0;
     }
 
+    // Adds a back pointer for the given edge, and the action of the edge.
+    void add_edge(const lps::state& s0, const lps::multi_action& a, const lps::state& s1)
+    {
+      m_backpointers[s1] = s0;
+      m_actions[s1] = a;
+    }
+
     void clear()
     {
       m_backpointers.clear();
+      m_actions.clear();
     }
 
     // Providing access to the explorer should perhaps be avoided.
@@ -516,6 +526,13 @@ class divergence_detector
       std::unordered_set<lps::state> discovered;
       data::data_expression_list process_parameter_undo = explorer.process_parameter_values();
 
+      // The tree edges of the search lead from s to the loop. Their actions are recorded, because there may be
+      // other transitions between the same states.
+      auto record_tree_edge = [&](const lps::state& s0, const lps::multi_action& a, const state_type& s1)
+      {
+        m_local_trace_constructor.add_edge(s0, a, first_state(s1));
+      };
+
       if (dfs_recursive)
       {
         std::unordered_set<lps::state> gray;
@@ -527,7 +544,7 @@ class divergence_detector
           m_confluent_summands,
           utilities::skip(), // discover_state
           utilities::skip(), // examine_transition
-          utilities::skip(), // tree_edge
+          record_tree_edge,
 
           // back_edge
           [&](const lps::state& s0, const lps::multi_action& a, const state_type& s1) {
@@ -563,7 +580,7 @@ class divergence_detector
           m_confluent_summands,
           utilities::skip(), // discover_state
           utilities::skip(), // examine_transition
-          utilities::skip(), // tree_edge
+          record_tree_edge,
 
           // back_edge
           [&](const lps::state& s0, const lps::multi_action& a, const state_type& s1) {
