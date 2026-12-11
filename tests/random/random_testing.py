@@ -667,6 +667,17 @@ if os.name != 'nt':
     available_tests.update({'pbessolvesymbolic-counter-example-chaining-s3' : lambda name, settings: PbessolvesymbolicCounterexampleTest(name, ['--chaining', '-s3'], settings) })
     available_tests.update({'pbessolvesymbolic-counter-example-chaining-s4' : lambda name, settings: PbessolvesymbolicCounterexampleTest(name, ['--chaining', '-s4'], settings) })
     available_tests.update({'pbessolvesymbolic-counter-example-chaining-s7' : lambda name, settings: PbessolvesymbolicCounterexampleTest(name, ['--chaining', '-s7'], settings) })
+
+    # The layered strategy representation, on random PBESs (several priorities) with --check-strategy, and for
+    # counter examples.
+    layers = ['--strategy-representation=layers']
+    available_tests.update({'pbessolvesymbolic-check-strategy' : lambda name, settings: PbessolvesymbolicTest(name, ['--check-strategy'], settings) })
+    available_tests.update({'pbessolvesymbolic-check-strategy-layers' : lambda name, settings: PbessolvesymbolicTest(name, ['--check-strategy'] + layers, settings) })
+    available_tests.update({'pbessolvesymbolic-check-strategy-layers-chaining' : lambda name, settings: PbessolvesymbolicTest(name, ['--check-strategy', '--chaining'] + layers, settings) })
+    for options in [[], ['-s1'], ['-s2'], ['-s3'], ['-s4'], ['-s7'], ['--chaining'], ['--chaining', '-s2'], ['--chaining', '-s4'],
+                    ['--chaining', '-s7'], ['--saturation', '-s7'], ['--threads=4', '-s2']]:
+        name = '-'.join(['pbessolvesymbolic-counter-example-layers'] + [o.lstrip('-').replace('=', '') for o in options])
+        available_tests.update({name : lambda name, settings, options = options: PbessolvesymbolicCounterexampleTest(name, options + layers, settings) })
     # This test fails because of odr-violation.
     # available_tests.update({'ltsconvertsymbolic' :  lambda name, settings: LtsconvertsymbolicTest(name, [], settings)})
     # This test fails because of data races.

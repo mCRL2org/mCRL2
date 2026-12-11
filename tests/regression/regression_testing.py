@@ -118,26 +118,33 @@ def pbessolvesymbolic_evidence_test(inputfiles, options = None):
 
 _abp = mcrl2file('examples/academic/abp/abp.mcrl2')
 
-pbessolvesymbolic_evidence_tests = {
+_pbessolvesymbolic_evidence_cases = {
     # A witness whose parity game has a single priority: the case in which the strategy computed by
     # the symbolic solver degenerates into the full relation.
-    'pbessolvesymbolic-evidence-lasso'          : pbessolvesymbolic_evidence_test([_abp, abspath('pbessolvesymbolic/lasso.mcf')]),
+    'pbessolvesymbolic-evidence-lasso'          : ([_abp, abspath('pbessolvesymbolic/lasso.mcf')], None),
     # A counter example rather than a witness, i.e. the winning player is the conjunctive one.
-    'pbessolvesymbolic-evidence-false'          : pbessolvesymbolic_evidence_test([_abp, abspath('pbessolvesymbolic/false.mcf')]),
+    'pbessolvesymbolic-evidence-false'          : ([_abp, abspath('pbessolvesymbolic/false.mcf')], None),
     # More than one priority, so the strategy comes from the attractor computations.
-    'pbessolvesymbolic-evidence-alternating'    : pbessolvesymbolic_evidence_test([_abp, abspath('pbessolvesymbolic/alternating.mcf')]),
+    'pbessolvesymbolic-evidence-alternating'    : ([_abp, abspath('pbessolvesymbolic/alternating.mcf')], None),
     # A game in which both players win part of the vertices.
-    'pbessolvesymbolic-evidence-winning-region' : pbessolvesymbolic_evidence_test([abspath('pbessolvesymbolic/self_loop.mcrl2'), abspath('pbessolvesymbolic/winning_region.mcf')]),
+    'pbessolvesymbolic-evidence-winning-region' : ([abspath('pbessolvesymbolic/self_loop.mcrl2'), abspath('pbessolvesymbolic/winning_region.mcf')], None),
     # Genuine self-dependencies X(e) = ... X(e) ..., in both the case where the self-loop is by
     # itself a winning move and the case where it is a losing one.
-    'pbessolvesymbolic-evidence-self-loop-nu'   : pbessolvesymbolic_evidence_test([abspath('pbessolvesymbolic/self_loop.mcrl2'), abspath('pbessolvesymbolic/lasso.mcf')]),
-    'pbessolvesymbolic-evidence-self-loop-mu'   : pbessolvesymbolic_evidence_test([abspath('pbessolvesymbolic/self_loop.mcrl2'), abspath('pbessolvesymbolic/self_loop_mu.mcf')]),
+    'pbessolvesymbolic-evidence-self-loop-nu'   : ([abspath('pbessolvesymbolic/self_loop.mcrl2'), abspath('pbessolvesymbolic/lasso.mcf')], None),
+    'pbessolvesymbolic-evidence-self-loop-mu'   : ([abspath('pbessolvesymbolic/self_loop.mcrl2'), abspath('pbessolvesymbolic/self_loop_mu.mcf')], None),
     # The partial solvers contribute strategies of their own, which are unioned with the one
     # computed by the Zielonka solver, so the evidence has to stay correct for those as well.
-    'pbessolvesymbolic-evidence-s2'             : pbessolvesymbolic_evidence_test([_abp, abspath('pbessolvesymbolic/lasso.mcf')], ['-s2']),
-    'pbessolvesymbolic-evidence-s3'             : pbessolvesymbolic_evidence_test([_abp, abspath('pbessolvesymbolic/lasso.mcf')], ['-s3']),
-    'pbessolvesymbolic-evidence-s7'             : pbessolvesymbolic_evidence_test([_abp, abspath('pbessolvesymbolic/alternating.mcf')], ['-s7']),
+    'pbessolvesymbolic-evidence-s2'             : ([_abp, abspath('pbessolvesymbolic/lasso.mcf')], ['-s2']),
+    'pbessolvesymbolic-evidence-s3'             : ([_abp, abspath('pbessolvesymbolic/lasso.mcf')], ['-s3']),
+    'pbessolvesymbolic-evidence-s7'             : ([_abp, abspath('pbessolvesymbolic/alternating.mcf')], ['-s7']),
     }
+
+# Every case is also run with the layered strategy representation.
+pbessolvesymbolic_evidence_tests = {}
+for _name, (_inputfiles, _options) in _pbessolvesymbolic_evidence_cases.items():
+    pbessolvesymbolic_evidence_tests[_name] = pbessolvesymbolic_evidence_test(_inputfiles, _options)
+    pbessolvesymbolic_evidence_tests[_name + '-layers'] = \
+        pbessolvesymbolic_evidence_test(_inputfiles, (_options or []) + ['--strategy-representation=layers'])
 
 if os.name != 'nt':
     regression_tests['ticket-1892'] = lambda name, settings: YmlTest(name, ymlfile('ticket_1892'), [abspath('tickets/1892/1.mcrl2'), abspath('tickets/1892/2.mcf')], settings)
