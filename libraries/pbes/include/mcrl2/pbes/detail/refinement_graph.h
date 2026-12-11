@@ -63,9 +63,8 @@ struct refinement_vertex
 
 inline std::ostream& operator<<(std::ostream& out, const refinement_vertex& v)
 {
-  out << "vertex(formula = " << v.formula() << ", decoration = " << v.decoration
-      << ", rank = " << v.rank << ", successors = " << core::detail::print_list(v.successors)
-      << ", strategy = " << v.strategy << ")";
+  out << "vertex(formula = " << v.formula() << ", decoration = " << v.decoration << ", rank = " << v.rank
+      << ", successors = " << core::detail::print_list(v.successors) << ", strategy = " << v.strategy << ")";
   return out;
 }
 
@@ -128,6 +127,15 @@ class structure_graph_refinement_graph : public refinement_graph
   mutable std::vector<bool> m_valid;
   mutable std::map<equation_name, std::vector<refinement_vertex_record>> m_by_name;
   mutable bool m_index_built = false;
+
+  // Indexes the vertices of one equation by the values at a set of fixed
+  // parameter positions, so a lookup does not scan the whole bucket.
+  struct matching_lookup
+  {
+    std::vector<std::size_t> positions;
+    std::vector<std::pair<vertex_arguments, index_type>> sorted;
+  };
+  mutable std::map<equation_name, matching_lookup> m_lookup;
 
 public:
   explicit structure_graph_refinement_graph(const structure_graph& graph)
@@ -233,23 +241,63 @@ public:
 
   index_type find_matching_vertex(const equation_name& name, const fixed_parameters& fixed_positions) const override
   {
-    for (const refinement_vertex_record& record: vertices_of(name))
+    const std::vector<refinement_vertex_record>& records = vertices_of(name);
+    if (records.empty())
     {
-      bool matches = true;
-      for (const auto& [position, value]: fixed_positions)
+      return undefined_vertex();
+    }
+
+    std::vector<std::size_t> positions;
+    positions.reserve(fixed_positions.size());
+    vertex_arguments values;
+    values.reserve(fixed_positions.size());
+    for (const auto& [position, value]: fixed_positions)
+    {
+      positions.push_back(position);
+      values.push_back(value);
+    }
+
+    auto lookup_it = m_lookup.find(name);
+    if (lookup_it == m_lookup.end() || lookup_it->second.positions != positions)
+    {
+      matching_lookup lookup;
+      lookup.positions = positions;
+      lookup.sorted.reserve(records.size());
+      for (const refinement_vertex_record& record: records)
       {
-        if (position >= record.arguments.size() || record.arguments[position] != value)
+        vertex_arguments key;
+        key.reserve(positions.size());
+        bool usable = true;
+        for (const std::size_t position: positions)
         {
-          matches = false;
-          break;
+          if (position >= record.arguments.size())
+          {
+            usable = false;
+            break;
+          }
+          key.push_back(record.arguments[position]);
+        }
+        if (usable)
+        {
+          lookup.sorted.emplace_back(std::move(key), record.index);
         }
       }
-      if (matches)
-      {
-        return record.index;
-      }
+      std::stable_sort(lookup.sorted.begin(),
+        lookup.sorted.end(),
+        [](const auto& a, const auto& b) { return a.first < b.first; });
+      lookup_it = m_lookup.insert_or_assign(name, std::move(lookup)).first;
     }
-    return undefined_vertex();
+
+    const auto& sorted = lookup_it->second.sorted;
+    auto range = std::equal_range(sorted.begin(),
+      sorted.end(),
+      std::make_pair(values, static_cast<index_type>(0)),
+      [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (range.first == range.second)
+    {
+      return undefined_vertex();
+    }
+    return range.first->second;
   }
 };
 

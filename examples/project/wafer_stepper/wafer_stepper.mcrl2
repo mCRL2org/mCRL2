@@ -27,8 +27,6 @@ sort LockID  = struct L0 | L1 | L2 | L3;
 
 sort RobotID = struct R0 | R1;
 
-glob DummyWafer: Wafer;
-
 act  ALLE_HENS_AAN_BOORD;
      Measure,Expose,Swap;
      Rotate : RobotID;

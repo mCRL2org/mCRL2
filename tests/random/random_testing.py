@@ -566,7 +566,6 @@ available_tests = {
     'bisimulation-branching-bisim-gj'             : lambda name, settings: BisimulationTest(name, 'branching-bisim-gj', settings)                      ,
     'bisimulation-branching-bisim-gj-lazy-BLC'    : lambda name, settings: BisimulationTest(name, 'branching-bisim-gj-lazy-BLC', settings)             ,
     'bisimulation-weak-bisim'                     : lambda name, settings: BisimulationTest(name, 'weak-bisim', settings)                                  ,
-    'pbescegps'                                   : lambda name, settings: PbescegpsTest(name, settings)                                                  ,
     'pbesfindabs'                                  : lambda name, settings: PbesfindabsTest(name, settings)                                                 ,
     'pbesconstelm'                                : lambda name, settings: PbesconstelmTest(name, settings)                                            ,
     'pbesrewr-simplify'                           : lambda name, settings: PbesrewrTest(name, 'simplify', settings)                                    ,
@@ -620,6 +619,7 @@ available_experimental_tests = {
     'pbespor2'                                    : lambda name, settings: Pbespor2Test(name, settings)                                                ,
     'bessolve'                                    : lambda name, settings: BessolveTest(name, settings)                                                ,
     'pbeschain'                                   : lambda name, settings: PbeschainTest(name, settings)                                               ,
+    'pbescegps'                                   : lambda name, settings: PbescegpsTest(name, settings)                                              ,
     'pbesfixpointsolve'                           : lambda name, settings: PbesfixpointsolveTest(name, settings)                                       ,
     'pbespareqelm'                                : lambda name, settings: PbespareqelmTest(name, settings)
 }

@@ -27,6 +27,7 @@ using pbes_system::tools::pbes_input_tool;
 using pbes_system::tools::pbes_rewriter_tool;
 
 #ifdef MCRL2_ENABLE_SYLVAN
+#include <exception>
 #include <lace.h>
 
 namespace mcrl2::pbes_system
@@ -38,20 +39,28 @@ struct pbescegps_lazy_task_args
   const utilities::file_format* input_format;
   const pbescegps_options* options;
   bool result;
+  std::exception_ptr error;
 };
 
-TASK_DECL_1(bool, pbescegps_lazy_task, pbescegps_lazy_task_args*); // NOLINT(cppcoreguidelines-pro-type-cstyle-cast)
-#define pbescegps_lazy_task(a) RUN(pbescegps_lazy_task, a) // NOLINT(cppcoreguidelines-macro-usage)
+TASK_DECL_1(bool, pbescegps_lazy_task, pbescegps_lazy_task_args*);
+#define pbescegps_lazy_task(a) RUN(pbescegps_lazy_task, a)
 
 // Runs load + CEGAR on a Lace worker so all aterm reference variables stay on
-// one thread. See the declaration in pbescegps.h.
+// one thread.
 TASK_IMPL_1(bool, pbescegps_lazy_task, pbescegps_lazy_task_args*, args)
 {
-  pbes p;
-  load_pbes(p, *args->input_filename, *args->input_format);
-  pbes_system::algorithms::normalize(p);
-  pbescegps_iterator iterator;
-  args->result = iterator.run_cegps_algorithm(p, *args->options);
+  try
+  {
+    pbes p;
+    load_pbes(p, *args->input_filename, *args->input_format);
+    pbes_system::algorithms::normalize(p);
+    pbescegps_iterator iterator;
+    args->result = iterator.run_cegps_algorithm(p, *args->options);
+  }
+  catch (...)
+  {
+    args->error = std::current_exception();
+  }
   return true;
 }
 
@@ -70,7 +79,8 @@ bool pbescegps_lazy(const std::string& input_filename,
   pbescegps_lazy_task_args args{.input_filename = &input_filename,
     .input_format = &input_format,
     .options = &options,
-    .result = false};
+    .result = false,
+    .error = nullptr};
   std::optional<mcrl2::log::scoped_reporting_level> reporting_level_scope;
   if (mcrl2::log::logger::get_reporting_level() > mcrl2::log::log_level_t::verbose)
   {
@@ -78,6 +88,10 @@ bool pbescegps_lazy(const std::string& input_filename,
   }
   pbescegps_lazy_task(&args);
   reporting_level_scope.reset();
+  if (args.error)
+  {
+    std::rethrow_exception(args.error);
+  }
   return args.result;
 }
 
@@ -214,6 +228,14 @@ public:
     mCRL2log(log::log_level_t::verbose) << "  input file:         " << m_input_filename << std::endl;
 
     m_options.rewrite_strategy = rewrite_strategy();
+#ifdef MCRL2_ENABLE_SYLVAN
+    if (m_options.solve_symbolic_lazy)
+    {
+      const bool result = pbescegps_lazy(input_filename(), pbes_input_format(), m_options);
+      mCRL2log(log::log_level_t::info) << (result ? "true" : "false") << std::endl;
+      return true;
+    }
+#endif
     pbescegps(input_filename(), pbes_input_format(), m_options);
 
     return true;

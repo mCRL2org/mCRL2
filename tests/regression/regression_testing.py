@@ -112,10 +112,13 @@ class PbescegpsChoicesTest(YmlTest):
         super(PbescegpsChoicesTest, self).__init__(name, ymlfile('pbescegps-minisluice'), inputfiles, settings)
 
 # pbescegps must reach the verdict of pbessolve and the reference refinement sequence on the minisluice model,
-# for each variable choice strategy.
-for _formula in ['redgreen', 'redgreenboth', 'truered', 'simple']:
-    for _var_choice in ['rhs', 'ruling']:
-        regression_tests['pbescegps-minisluice-{}-{}'.format(_formula, _var_choice)] = lambda name, settings, formula = _formula, var_choice = _var_choice: PbescegpsChoicesTest(name, [abspath('pbescegps/minisluice.mcrl2'), abspath('pbescegps/{}.mcf'.format(formula))], formula, var_choice, settings)
+# for each variable choice strategy. pbescegps is an experimental tool, so these tests are only registered when
+# the experimental tests are enabled.
+pbescegps_tests = {
+    'pbescegps-minisluice-{}-{}'.format(_formula, _var_choice): (lambda name, settings, formula = _formula, var_choice = _var_choice: PbescegpsChoicesTest(name, [abspath('pbescegps/minisluice.mcrl2'), abspath('pbescegps/{}.mcf'.format(formula))], formula, var_choice, settings))
+    for _formula in ['redgreen', 'redgreenboth', 'truered', 'simple']
+    for _var_choice in ['rhs', 'ruling']
+}
 
 class PbessolvesymbolicEvidenceTest(YmlTest):
     # options are passed to the pbessolvesymbolic invocation (t3) of pbessolvesymbolic-evidence.yml
@@ -194,7 +197,7 @@ def print_names(tests):
         print(name)
 
 # Command line interface to run tests.
-def main(tests):
+def main(tests, experimental_tests=None):
     cmdline_parser = argparse.ArgumentParser()
     cmdline_parser.add_argument('-t', '--toolpath', dest='toolpath', help='The path where the mCRL2 tools are installed')
     cmdline_parser.add_argument('-v', '--verbose', dest='verbose', action='store_true', help='Display additional progress messages.')
@@ -207,6 +210,9 @@ def main(tests):
     cmdline_parser.add_argument('-i', '--python', dest='python', action='store', help='Sets the path to the Python interpreter that is used.')
 
     args = cmdline_parser.parse_args()
+    if args.experimental and experimental_tests:
+        tests.update(experimental_tests)
+
     if args.names:
         print_names(tests)
         return
@@ -244,5 +250,5 @@ if __name__ == '__main__':
     tests = regression_tests
     tests.update(pbessolve_tests)
     tests.update(alphabet_reduce_tests)
-    main(tests)
+    main(tests, pbescegps_tests)
     main(slow_regression_tests)

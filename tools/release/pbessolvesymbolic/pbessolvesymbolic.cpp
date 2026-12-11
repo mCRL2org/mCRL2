@@ -235,8 +235,8 @@ public:
       return;
     }
 
-    mCRL2log(log::log_level_t::debug) << "determinize strategy for " << X << ": keeping " << chosen << " out of " << count
-                         << " successors" << std::endl;
+    mCRL2log(log::log_level_t::debug) << "determinize strategy for " << X << ": keeping " << chosen << " out of "
+                                      << count << " successors" << std::endl;
 
     pbes_system::simplify_rewriter simplify;
     pbes_expression reduced;
@@ -370,7 +370,8 @@ private:
       // the rewrite_star substitution is only applicable to closed PVIs.
       if (!find_free_variables(Y).empty())
       {
-        mCRL2log(log::log_level_t::trace) << "rewrite_star " << Y << " contains free variables, not applying substitution\n";
+        mCRL2log(log::log_level_t::trace)
+          << "rewrite_star " << Y << " contains free variables, not applying substitution\n";
         return Y;
       }
 
@@ -389,8 +390,8 @@ private:
         // this is expected and not worth reporting.
         if (!m_X_is_counter_example)
         {
-          mCRL2log(log::log_level_t::debug) << "rewrite_star " << X << " could not be resolved to a known vertex, not pruning"
-                               << std::endl;
+          mCRL2log(log::log_level_t::debug)
+            << "rewrite_star " << X << " could not be resolved to a known vertex, not pruning" << std::endl;
         }
         return Y;
       }
@@ -419,7 +420,8 @@ private:
           if (alpha == 0)
           {
             // If Y is not reachable, replace it by false
-            mCRL2log(log::log_level_t::debug) << "rewrite_star " << Y << " is not reachable, becomes false" << std::endl;
+            mCRL2log(log::log_level_t::debug)
+              << "rewrite_star " << Y << " is not reachable, becomes false" << std::endl;
             return false_();
           }
           else
@@ -491,11 +493,11 @@ public:
       .lpsfile = m_settings.child.lpsfile,
       .ltsfile = m_settings.child.ltsfile,
       .timer = timer()};
-    pbessolvesymbolic_task(&args);
+    const bool result = pbessolvesymbolic_task(&args);
 
     sylvan::sylvan_quit();
     lace_stop();
-    return true;
+    return result;
   }
 };
 
@@ -537,9 +539,9 @@ void solve(pbes_system::pbes pbesspec,
   else if (!lpsfile.empty() || !ltsfile.empty())
   {
     mCRL2log(log::log_level_t::warning) << "Warning: the PBES has no counter example information. Did you "
-                              "use the"
-                              " --counter-example option when generating the PBES?"
-                           << std::endl;
+                                           "use the"
+                                           " --counter-example option when generating the PBES?"
+                                        << std::endl;
   }
 
   // This has to be done consistently with the LPS for the counter examples.
@@ -695,7 +697,8 @@ void solve(pbes_system::pbes pbesspec,
         mCRL2log(log::log_level_t::verbose) << (result ? "true" : "false") << std::endl;
 
         // Based on the result remove the unnecessary equations related to counter example information.
-        mCRL2log(log::log_level_t::verbose) << "Removing unnecessary counter example information for other player." << std::endl;
+        mCRL2log(log::log_level_t::verbose)
+          << "Removing unnecessary counter example information for other player." << std::endl;
         pbes_system::pbes pbesspec_simplified
           = mcrl2::pbes_system::detail::remove_counterexample_info(pbesspec, !result, result);
         mCRL2log(log::log_level_t::trace) << pbesspec_simplified << std::endl;
@@ -734,8 +737,8 @@ void solve(pbes_system::pbes pbesspec,
         second_instantiate.run();
         timer.finish("second-instantiation");
 
-        mCRL2log(log::log_level_t::verbose) << "Number of vertices in the structure graph: " << SG.all_vertices().size()
-                               << std::endl;
+        mCRL2log(log::log_level_t::verbose)
+          << "Number of vertices in the structure graph: " << SG.all_vertices().size() << std::endl;
         [[maybe_unused]]
         bool final_result = pbes_system::detail::run_solve(pbesspec,
           sigma,

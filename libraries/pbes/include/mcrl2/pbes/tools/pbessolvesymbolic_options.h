@@ -23,9 +23,11 @@
 #include "mcrl2/utilities/power_of_two.h"
 
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace mcrl2::pbes_system
 {
@@ -33,12 +35,12 @@ namespace mcrl2::pbes_system
 /// Lace and Sylvan runtime settings.
 struct pbessolvesymbolic_runtime_options
 {
-  std::optional<std::size_t> threads; 
+  std::optional<std::size_t> threads;
   std::size_t lace_dqsize = 1024 * 1024 * 4; // length of the Lace task queue
-  std::size_t lace_stacksize = 0; // program stack size in gigabytes 
+  std::size_t lace_stacksize = 0; // program stack size in gigabytes
   std::size_t memory_limit = 3; // Sylvan memory limit in gigabytes
-  std::size_t initial_ratio = 16; 
-  std::size_t table_ratio = 1; 
+  std::size_t initial_ratio = 16;
+  std::size_t table_ratio = 1;
 };
 
 /// Options that only apply to a spawned pbessolvesymbolic.
@@ -147,7 +149,8 @@ inline void add_pbessolvesymbolic_options(mcrl2::utilities::interface_descriptio
   desc.add_hidden_option("no-read", "do not discard only-read parameters");
   desc.add_hidden_option("no-write", "do not discard only-write parameters");
   desc.add_hidden_option("no-relprod", "use an inefficient alternative version of relprod (for debugging)");
-  desc.add_hidden_option("reach", "explore with the REACH operation (in parallel) and on-the-fly learning (needs --cached)");
+  desc.add_hidden_option("reach",
+    "explore with the REACH operation (in parallel) and on-the-fly learning (needs --cached)");
   desc.add_hidden_option("initial-ratio",
     mcrl2::utilities::make_optional_argument("NUM", "16"),
     "power-of-two ratio of initial and maximum table size (default 16)");
@@ -333,6 +336,80 @@ inline void parse_pbessolvesymbolic_options(const mcrl2::utilities::command_line
   }
 }
 
+/// Splits a --solve-symbolic-args string into argv-style tokens the way a
+/// POSIX shell would: unquoted whitespace separates tokens, single and double
+/// quotes group text without being part of the token, and a backslash escapes
+/// the next character. This lets values that need spaces, such as
+/// --groups='0; 1', be written exactly as they are for a spawned
+/// pbessolvesymbolic.
+inline std::vector<std::string> tokenize_solve_symbolic_args(const std::string& args)
+{
+  enum class quoting
+  {
+    none,
+    single,
+    double_
+  };
+
+  std::vector<std::string> tokens;
+  std::string token;
+  bool token_started = false;
+  quoting quote = quoting::none;
+  bool escaped = false;
+
+  for (const char c: args)
+  {
+    if (escaped)
+    {
+      // Inside double quotes a backslash only escapes a few characters; it is
+      // literal before anything else. Outside quotes it escapes any character.
+      if (quote == quoting::double_ && c != '\\' && c != '"' && c != '$' && c != '`')
+      {
+        token.push_back('\\');
+      }
+      token.push_back(c);
+      escaped = false;
+    }
+    else if (c == '\\' && quote != quoting::single)
+    {
+      escaped = true;
+    }
+    else if (c == '\'' && quote != quoting::double_)
+    {
+      quote = (quote == quoting::single) ? quoting::none : quoting::single;
+    }
+    else if (c == '"' && quote != quoting::single)
+    {
+      quote = (quote == quoting::double_) ? quoting::none : quoting::double_;
+    }
+    else if (std::isspace(static_cast<unsigned char>(c)) && quote == quoting::none)
+    {
+      if (token_started)
+      {
+        tokens.push_back(std::move(token));
+        token.clear();
+        token_started = false;
+      }
+      continue;
+    }
+    else
+    {
+      token.push_back(c);
+    }
+    token_started = true;
+  }
+
+  if (escaped)
+  {
+    token.push_back('\\');
+  }
+  if (token_started)
+  {
+    tokens.push_back(std::move(token));
+  }
+  return tokens;
+}
+
 /// Parses a pbescegps --solve-symbolic-args string in-process; options that only a spawned
 /// pbessolvesymbolic can act on are rejected.
 inline pbessolvesymbolic_settings parse_solve_symbolic_args(const std::string& args,
@@ -349,16 +426,21 @@ inline pbessolvesymbolic_settings parse_solve_symbolic_args(const std::string& a
   data::add_rewriter_options(desc);
   desc.add_option("threads", mcrl2::utilities::make_mandatory_argument("NUM"), "run with NUM threads (default=1).");
 
-  // Trailing spaces would make the tokenizer in command_line_parser read past the end of the
-  // command line; the bare "pbessolvesymbolic " prefix already ends in one when args is empty.
-  std::string command_line = "pbessolvesymbolic " + args;
-  while (!command_line.empty() && command_line.back() == ' ')
+  std::vector<std::string> argv_strings{"pbessolvesymbolic"};
+  for (std::string& token: tokenize_solve_symbolic_args(args))
   {
-    command_line.pop_back();
+    argv_strings.push_back(std::move(token));
   }
+  std::vector<const char*> argv;
+  argv.reserve(argv_strings.size());
+  for (const std::string& argument: argv_strings)
+  {
+    argv.push_back(argument.c_str());
+  }
+  const std::vector<const char*>& const_argv = argv;
   try
   {
-    mcrl2::utilities::command_line_parser parser(desc, command_line.c_str());
+    mcrl2::utilities::command_line_parser parser(desc, static_cast<int>(const_argv.size()), const_argv.data());
 
     if (!parser.continue_execution())
     {
@@ -398,6 +480,9 @@ inline pbessolvesymbolic_settings parse_solve_symbolic_args(const std::string& a
       unsupported_option{.option = "log-level",
         .reason = "logging is global in-process; use the -q/-v/-d/--log-level options of pbescegps "
                   "itself"},
+      unsupported_option{.option = "qlimit",
+        .reason = "the enumeration limit is global in-process and would also affect abstraction and "
+                  "refinement; use the -Q/--qlimit option of pbescegps itself"},
     };
     for (const unsupported_option& u: unsupported)
     {
@@ -415,10 +500,6 @@ inline pbessolvesymbolic_settings parse_solve_symbolic_args(const std::string& a
     if (!parser.has_option("rewriter"))
     {
       settings.reach.rewrite_strategy = default_rewriter;
-    }
-    if (parser.has_option("qlimit"))
-    {
-      data::parse_qlimit_option(parser);
     }
     return settings;
   }

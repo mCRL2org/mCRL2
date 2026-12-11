@@ -485,6 +485,7 @@ class fixed_refinement_graph : public detail::refinement_graph
 public:
   std::vector<detail::refinement_vertex> vertices;
   index_type matching_index = 0;
+  mutable std::vector<detail::fixed_parameters> matching_calls;
 
   bool is_empty() const override
   {
@@ -516,8 +517,10 @@ public:
     return false;
   }
 
-  index_type find_matching_vertex(const core::identifier_string&, const detail::fixed_parameters&) const override
+  index_type find_matching_vertex(const core::identifier_string&,
+    const detail::fixed_parameters& fixed_positions) const override
   {
+    matching_calls.push_back(fixed_positions);
     return matching_index;
   }
 };
@@ -559,7 +562,8 @@ BOOST_AUTO_TEST_CASE(test_select_variable_matching_equation_missing_from_approxi
   over_x_vertex.decoration = structure_graph::decoration_type::d_true;
   over_x_vertex.rank = 0;
   detail::refinement_vertex over_z_vertex;
-  over_z_vertex.m_formula = propositional_variable_instantiation(core::identifier_string("Z"), data::data_expression_list());
+  over_z_vertex.m_formula
+    = propositional_variable_instantiation(core::identifier_string("Z"), data::data_expression_list());
   over_z_vertex.decoration = structure_graph::decoration_type::d_true;
   over_z_vertex.rank = 0;
   fixed_refinement_graph over_graph;
@@ -571,7 +575,8 @@ BOOST_AUTO_TEST_CASE(test_select_variable_matching_equation_missing_from_approxi
   data::rewriter datar(p.data(), opts.rewrite_strategy);
   ruling_relation_type ruling;
   pbescegps_refine_strategies refine;
-  BOOST_CHECK(refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_graph, over_graph, datar, ruling));
+  BOOST_CHECK(
+    refine.refine_using_strategies(p, under_pbes, over_pbes, state, opts, under_graph, over_graph, datar, ruling));
   BOOST_CHECK(abstracted_names(state, "X").size() < 2);
 }
 
@@ -691,6 +696,10 @@ BOOST_AUTO_TEST_CASE(test_lazy_symbolic_reachability_options)
 
   opts.solve_symbolic_args = "--file=example.lps";
   BOOST_CHECK_THROW(lazy_symbolic_reachability_options(opts), mcrl2::runtime_error);
+
+  // The enumeration limit is process-global, so it must be set on pbescegps itself.
+  opts.solve_symbolic_args = "-Q0";
+  BOOST_CHECK_THROW(lazy_symbolic_reachability_options(opts), mcrl2::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(test_lazy_shared_rewriter_data_specification)
@@ -715,5 +724,193 @@ BOOST_AUTO_TEST_CASE(test_lazy_shared_rewriter_data_specification)
       BOOST_CHECK_EQUAL(rewriter(equality) == data::sort_bool::true_(), constructor == y);
     }
   }
+}
+
+// Refinement looks up vertices by positions into the solved graph's argument list.
+// When pbes2srf introduces an auxiliary equation with a quantified parameter, that
+// parameter participates in the unified parameter order and can shift the positions
+// of data parameters. Verify that refinement uses positions in the actual post-SRF
+// order instead of a reconstruction from the approximation PBES.
+BOOST_AUTO_TEST_CASE(test_symbolic_refinement_uses_post_srf_parameter_positions)
+{
+  const std::string text = R"pbes(pbes
+nu A(a: Bool) = B(true, a) && (exists q: Bool. (B(true, q) && B(true, !q)));
+nu B(c: Bool, d: Bool) = val(d) || B(c, !d);
+init A(true);
+)pbes";
+  pbes p = txt2pbes(text, false);
+  algorithms::normalize(p);
+
+  pbescegps_options options = default_options();
+  options.solve_symbolic = true;
+  pbescegps_iterator iterator;
+  iterator.initialize(p, options);
+
+  // Abstract everything except B.d, so B.d is a common parameter that
+  // refinement has to match by position.
+  abstract_param_state state;
+  for (const pbes_equation& equation: p.equations())
+  {
+    for (const data::variable& parameter: equation.variable().parameters())
+    {
+      state.add_abstracted_variable(p, equation.variable().name(), parameter);
+    }
+  }
+  const data::variable b_d = atermpp::as_vector(
+    detail::find_equation_by_name(p, core::identifier_string("B"))->get().variable().parameters())[1];
+  state.remove_abstracted_variable(p, core::identifier_string("B"), b_d);
+
+  pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, options);
+  pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, options);
+
+  // The solved symbolic graph lists its arguments in the post-SRF unified order.
+  const srf_pbes srf = detail::make_srf_pbes(under_pbes, lazy_symbolic_reachability_options(options));
+  const std::vector<data::variable> actual_order = atermpp::as_vector(srf.equations().front().variable().parameters());
+  const auto actual_d_it = std::find(actual_order.begin(), actual_order.end(), b_d);
+  BOOST_REQUIRE(actual_d_it != actual_order.end());
+  const std::size_t actual_d_index = static_cast<std::size_t>(std::distance(actual_order.begin(), actual_d_it));
+
+  std::vector<data::data_expression> arguments;
+  arguments.reserve(actual_order.size());
+  for (std::size_t i = 0; i < actual_order.size(); ++i)
+  {
+    arguments.push_back(i % 2 == 0 ? data::sort_bool::true_() : data::sort_bool::false_());
+  }
+  const propositional_variable_instantiation b_pvi(core::identifier_string("B"),
+    data::make_data_expression_list(arguments));
+
+  detail::refinement_vertex under_vertex;
+  under_vertex.m_formula = b_pvi;
+  under_vertex.decoration = structure_graph::decoration_type::d_false;
+  under_vertex.rank = 0;
+  fixed_refinement_graph under_graph;
+  under_graph.vertices.push_back(under_vertex);
+
+  detail::refinement_vertex over_vertex = under_vertex;
+  over_vertex.decoration = structure_graph::decoration_type::d_true;
+  fixed_refinement_graph over_graph;
+  over_graph.vertices.push_back(over_vertex);
+  over_graph.matching_index = 0;
+
+  data::rewriter datar(p.data(), options.rewrite_strategy);
+  ruling_relation_type ruling;
+  pbescegps_refine_strategies refine;
+  refine.refine_using_strategies(p, under_pbes, over_pbes, state, options, under_graph, over_graph, datar, ruling);
+
+  BOOST_REQUIRE(!over_graph.matching_calls.empty());
+  bool saw_actual_position = false;
+  for (const detail::fixed_parameters& call: over_graph.matching_calls)
+  {
+    for (const auto& [position, value]: call)
+    {
+      (void)value;
+      saw_actual_position = saw_actual_position || position == actual_d_index;
+    }
+  }
+  BOOST_CHECK_MESSAGE(saw_actual_position,
+    "refinement did not query the actual post-SRF position " << actual_d_index << " of parameter " << b_d);
+}
+
+// Regression: a non-simple existential quantifier in a PBES body makes pbes2srf
+// introduce an auxiliary equation whose parameters include the quantified
+// variables. Refinement must still reach the same verdict and un-abstract the
+// same parameters with the explicit and lazy symbolic backends.
+TASK_DECL_0(bool, pbescegps_lazy_quantified_test_task);
+#define pbescegps_lazy_quantified_test_task() RUN(pbescegps_lazy_quantified_test_task)
+
+TASK_IMPL_0(bool, pbescegps_lazy_quantified_test_task)
+{
+  const std::string text = R"pbes(pbes
+nu A(a: Bool, b: Bool) =
+  B(a, b) && (val(a) || A(!a, b))
+  && (exists c: Bool. (B(a, c) && B(a, !c)));
+mu B(a: Bool, d: Bool) = val(a && d);
+init A(false, true);
+)pbes";
+
+  auto run = [&text](pbescegps_options options, abstract_param_state& state)
+  {
+    pbes p = txt2pbes(text, false);
+    algorithms::normalize(p);
+    pbescegps_iterator iterator;
+    return iterator.run_cegps_algorithm(p, options, state);
+  };
+
+  // Check that the quantifier really adds an auxiliary parameter `c` to the
+  // post-SRF parameter lists, otherwise this test does not cover the intended
+  // situation.
+  {
+    pbes p = txt2pbes(text, false);
+    pbescegps_options options = default_options();
+    options.solve_symbolic_lazy = true;
+    const symbolic_reachability_options reach_options = lazy_symbolic_reachability_options(options);
+    const srf_pbes srf = detail::make_srf_pbes(p, reach_options);
+    bool found_quantified_parameter = false;
+    for (const srf_equation& equation: srf.equations())
+    {
+      for (const data::variable& parameter: equation.variable().parameters())
+      {
+        found_quantified_parameter = found_quantified_parameter || std::string(parameter.name()) == "c";
+      }
+    }
+    BOOST_CHECK(found_quantified_parameter);
+  }
+
+  abstract_param_state explicit_state;
+  BOOST_CHECK(!run(default_options(), explicit_state));
+
+  abstract_param_state lazy_state;
+  pbescegps_options lazy_options = default_options();
+  lazy_options.solve_symbolic_lazy = true;
+  BOOST_CHECK(!run(lazy_options, lazy_state));
+
+  for (const std::string& equation: {"A", "B"})
+  {
+    BOOST_TEST_CONTEXT("equation " << equation)
+    {
+      BOOST_CHECK(abstracted_names(explicit_state, equation) == abstracted_names(lazy_state, equation));
+    }
+  }
+  return true;
+}
+
+BOOST_AUTO_TEST_CASE(test_lazy_refinement_with_quantified_parameters)
+{
+  lace_start(1, 0);
+  sylvan::sylvan_set_limits(256 * 1024 * 1024, 1, 4);
+  sylvan::sylvan_init_package();
+  sylvan::sylvan_init_ldd();
+  sylvan::ldds::initialise();
+
+  pbescegps_lazy_quantified_test_task();
+
+  sylvan::sylvan_quit();
+  lace_stop();
+}
+
+// --solve-symbolic-args is tokenised like a shell, so quoted values keep their
+// spaces but lose the quotes, and backslashes escape the next character.
+BOOST_AUTO_TEST_CASE(test_tokenize_solve_symbolic_args)
+{
+  const std::vector<std::string> quoted = tokenize_solve_symbolic_args("--groups='0; 1' --reorder=\"0 1 2\"");
+  BOOST_REQUIRE_EQUAL(quoted.size(), 2);
+  BOOST_CHECK_EQUAL(quoted[0], "--groups=0; 1");
+  BOOST_CHECK_EQUAL(quoted[1], "--reorder=0 1 2");
+
+  const std::vector<std::string> escaped = tokenize_solve_symbolic_args("--groups=0\\ 1 --x=a\\ b");
+  BOOST_REQUIRE_EQUAL(escaped.size(), 2);
+  BOOST_CHECK_EQUAL(escaped[0], "--groups=0 1");
+  BOOST_CHECK_EQUAL(escaped[1], "--x=a b");
+
+  // Adjacent quoted and unquoted text form one token; empty quotes survive.
+  const std::vector<std::string> adjacent = tokenize_solve_symbolic_args(R"(--x=a'b c'"d" "")");
+  BOOST_REQUIRE_EQUAL(adjacent.size(), 2);
+  BOOST_CHECK_EQUAL(adjacent[0], "--x=ab cd");
+  BOOST_CHECK_EQUAL(adjacent[1], "");
+
+  // A backslash-escaped quote is literal, as in a shell.
+  const std::vector<std::string> literal = tokenize_solve_symbolic_args("--x=\\'a\\'");
+  BOOST_REQUIRE_EQUAL(literal.size(), 1);
+  BOOST_CHECK_EQUAL(literal[0], "--x='a'");
 }
 #endif

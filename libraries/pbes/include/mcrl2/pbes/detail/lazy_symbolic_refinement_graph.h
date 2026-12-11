@@ -341,13 +341,13 @@ class lazy_symbolic_refinement_graph : public refinement_graph
     }
     else
     {
-      v.decoration = conjunctive ? structure_graph::decoration_type::d_conjunction : structure_graph::decoration_type::d_disjunction;
+      v.decoration = conjunctive ? structure_graph::decoration_type::d_conjunction
+                                 : structure_graph::decoration_type::d_disjunction;
     }
 
     if (source_is_winning_owner && m_solution.strategy[m_winner].has_value())
     {
-      const ldd& strategy
-        = m_solution.strategy[m_winner].value(); // NOLINT(bugprone-unchecked-optional-access) guarded above
+      const ldd& strategy = m_solution.strategy[m_winner].value();
       for (const state_cube& target: target_cubes)
       {
         if (sylvan::ldds::member_cube(strategy, interleave(source, target)))
