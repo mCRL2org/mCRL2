@@ -31,13 +31,23 @@ inline std::set<data::function_symbol> add_real_operators(std::set<data::functio
   return s;
 }
 
+// With remove_unused_rewrite_rules, only the rewrite rules for the function symbols of the specification and of
+// additional_function_symbols are kept.
 template <typename Specification>
-data::rewriter construct_rewriter(const Specification& lpsspec, data::rewrite_strategy rewrite_strategy, bool remove_unused_rewrite_rules)
+data::rewriter construct_rewriter(const Specification& lpsspec,
+  data::rewrite_strategy rewrite_strategy,
+  bool remove_unused_rewrite_rules,
+  const std::set<data::function_symbol>& additional_function_symbols = {})
 {
   if (remove_unused_rewrite_rules)
   {
+    std::set<data::function_symbol> function_symbols = lps::find_function_symbols(lpsspec);
+    function_symbols.insert(additional_function_symbols.begin(), additional_function_symbols.end());
     return data::rewriter(lpsspec.data(),
-      data::used_data_equation_selector(lpsspec.data(), add_real_operators(lps::find_function_symbols(lpsspec)), lpsspec.global_variables(), false),
+      data::used_data_equation_selector(lpsspec.data(),
+        add_real_operators(function_symbols),
+        lpsspec.global_variables(),
+        false),
       rewrite_strategy);
   }
   else
