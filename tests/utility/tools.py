@@ -87,6 +87,11 @@ class Tool(object):
     def parse_number_list(self, text, key, regex):
         self.value[key] = [int(m.group(1)) for m in re.finditer(regex, text, re.MULTILINE)]
 
+    # value[key] is a list of strings, one per occurrence of regex, in order of appearance.
+    # The key is always assigned, as in parse_number_list.
+    def parse_string_list(self, text, key, regex):
+        self.value[key] = [m.group(1) for m in re.finditer(regex, text, re.MULTILINE)]
+
     # value[key] is a set of strings
     # All occurrences of regex are processed
     def parse_action(self, text, key, regex):
@@ -154,6 +159,7 @@ class Tool(object):
         self.parse_boolean(text, 'result'                     , r'is included in', 'is not included in')
         self.parse_action(text, 'actions'                     , r"Detected action '(\w+)'")
         self.parse_action(text, 'actions'                     , r"Action '(\w+)' found")
+        self.parse_string_list(text, 'detected-actions'       , r"Action '([^']*)' found")
         self.parse_boolean_regexes(text, 'has-deadlock'       , [r'deadlock-detect: deadlock found', r'Deadlock found'])
         self.parse_boolean_regexes(text, 'has-divergence'     , [r'divergence-detect: divergence found', r'Divergent state found'])
         self.parse_boolean(text, 'has-nondeterminism'         , r'Nondeterministic state found')

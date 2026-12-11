@@ -1,0 +1,20 @@
+nodes:
+  l1:
+    type: mcrl2
+  l2:
+    type: lps
+
+tools:
+  t1:
+    input: [l1]
+    output: [l2]
+    args: []
+    name: mcrl22lps
+  t2:
+    input: [l2]
+    output: []
+    args: [--action=a]
+    name: lps2lts
+
+result: |
+  result = sorted(t2.value['detected-actions']) == ['a(0)', 'a(1)', 'a(2)']
