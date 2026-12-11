@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.23...3.31)
 
 project(sylvan
-    VERSION 1.12.6
+    VERSION 1.12.8
     DESCRIPTION "Sylvan, a parallel decision diagram library"
     HOMEPAGE_URL "https://github.com/trolando/sylvan"
     LANGUAGES C
@@ -85,7 +85,7 @@ if(NOT TARGET lace::lace AND NOT TARGET lace)
         FetchContent_Declare(
             lace
             GIT_REPOSITORY https://github.com/trolando/lace.git
-            GIT_TAG        v1.11.0
+            GIT_TAG        v1.11.1
             GIT_SHALLOW    TRUE
         )
         FetchContent_MakeAvailable(lace)

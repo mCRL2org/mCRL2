@@ -96,33 +96,47 @@ lddmc_count_protected(void)
 }
 
 /* Called during garbage collection */
+/* Mark the values in buckets first, ..., first+count-1 of lddmc_refs (see REFS_MARK_GRAIN) */
+VOID_TASK_2(lddmc_gc_mark_external_refs_range, size_t, first, size_t, count)
+{
+    if (count > REFS_MARK_GRAIN) {
+        SPAWN(lddmc_gc_mark_external_refs_range, first, count/2);
+        CALL(lddmc_gc_mark_external_refs_range, first+count/2, count-count/2);
+        SYNC(lddmc_gc_mark_external_refs_range);
+        return;
+    }
+    const size_t end = first + count;
+    uint64_t *it = refs_iter(&lddmc_refs, first, end);
+    while (it != NULL) {
+        CALL(lddmc_gc_mark_rec, refs_next(&lddmc_refs, &it, end));
+    }
+}
+
 VOID_TASK_0(lddmc_gc_mark_external_refs)
 {
-    // iterate through refs hash table, mark all found
-    size_t count=0;
-    uint64_t *it = refs_iter(&lddmc_refs, 0, lddmc_refs.refs_size);
-    while (it != NULL) {
-        SPAWN(lddmc_gc_mark_rec, refs_next(&lddmc_refs, &it, lddmc_refs.refs_size));
-        count++;
+    CALL(lddmc_gc_mark_external_refs_range, 0, lddmc_refs.refs_size);
+}
+
+/* Mark the variables in buckets first, ..., first+count-1 of lddmc_protected (see REFS_MARK_GRAIN) */
+VOID_TASK_2(lddmc_gc_mark_protected_range, size_t, first, size_t, count)
+{
+    if (count > REFS_MARK_GRAIN) {
+        SPAWN(lddmc_gc_mark_protected_range, first, count/2);
+        CALL(lddmc_gc_mark_protected_range, first+count/2, count-count/2);
+        SYNC(lddmc_gc_mark_protected_range);
+        return;
     }
-    while (count--) {
-        SYNC(lddmc_gc_mark_rec);
+    const size_t end = first + count;
+    uint64_t *it = protect_iter(&lddmc_protected, first, end);
+    while (it != NULL) {
+        MDD *to_mark = (MDD*)protect_next(&lddmc_protected, &it, end);
+        CALL(lddmc_gc_mark_rec, *to_mark);
     }
 }
 
 VOID_TASK_0(lddmc_gc_mark_protected)
 {
-    // iterate through refs hash table, mark all found
-    size_t count=0;
-    uint64_t *it = protect_iter(&lddmc_protected, 0, lddmc_protected.refs_size);
-    while (it != NULL) {
-        MDD *to_mark = (MDD*)protect_next(&lddmc_protected, &it, lddmc_protected.refs_size);
-        SPAWN(lddmc_gc_mark_rec, *to_mark);
-        count++;
-    }
-    while (count--) {
-        SYNC(lddmc_gc_mark_rec);
-    }
+    CALL(lddmc_gc_mark_protected_range, 0, lddmc_protected.refs_size);
 }
 
 /* Infrastructure for internal markings */
@@ -143,7 +157,7 @@ SYLVAN_TLS lddmc_refs_internal_t lddmc_refs_key;
 
 VOID_TASK_2(lddmc_refs_mark_p_par, const MDD**, begin, size_t, count)
 {
-    if (count < 32) {
+    if (count < REFS_STACK_MARK_GRAIN) {
         while (count) {
             CALL(lddmc_gc_mark_rec, **(begin++));
             count--;
@@ -157,7 +171,7 @@ VOID_TASK_2(lddmc_refs_mark_p_par, const MDD**, begin, size_t, count)
 
 VOID_TASK_2(lddmc_refs_mark_r_par, MDD*, begin, size_t, count)
 {
-    if (count < 32) {
+    if (count < REFS_STACK_MARK_GRAIN) {
         while (count) {
             CALL(lddmc_gc_mark_rec, *begin++);
             count--;
@@ -171,7 +185,7 @@ VOID_TASK_2(lddmc_refs_mark_r_par, MDD*, begin, size_t, count)
 
 VOID_TASK_2(lddmc_refs_mark_s_par, lddmc_refs_task_t, begin, size_t, count)
 {
-    if (count < 32) {
+    if (count < REFS_STACK_MARK_GRAIN) {
         while (count) {
             Task *t = begin->t;
             if (!TASK_IS_STOLEN(t)) return;
@@ -370,8 +384,7 @@ lddmc_makenode(uint32_t value, MDD ifeq, MDD ifneq)
 
         index = llmsset_lookup(nodes, n.a, n.b, &created);
         if (index == 0) {
-            fprintf(stderr, "MDD Unique table full, %zu of %zu buckets filled!\n", llmsset_count_marked(nodes), llmsset_get_size(nodes));
-            exit(1);
+            sylvan_table_full("MDD");
         }
     }
 
@@ -397,8 +410,7 @@ lddmc_make_copynode(MDD ifeq, MDD ifneq)
 
         index = llmsset_lookup(nodes, n.a, n.b, &created);
         if (index == 0) {
-            fprintf(stderr, "MDD Unique table full, %zu of %zu buckets filled!\n", llmsset_count_marked(nodes), llmsset_get_size(nodes));
-            exit(1);
+            sylvan_table_full("MDD");
         }
     }
 
@@ -1894,8 +1906,8 @@ lddmc_nodecount_levels_mark(MDD mdd, size_t *variables)
 {
     if (mdd <= lddmc_true) return;
     mddnode_t n = LDD_GETNODE(mdd);
-    if (!mddnode_getmark(n)) {
-        mddnode_setmark(n, 1);
+    if (!nodes_scratch_ismarked(nodes, mdd)) {
+        nodes_scratch_mark(nodes, mdd);
         (*variables) += 1;
         lddmc_nodecount_levels_mark(mddnode_getright(n), variables);
         lddmc_nodecount_levels_mark(mddnode_getdown(n), variables+1);
@@ -1907,8 +1919,8 @@ lddmc_nodecount_levels_unmark(MDD mdd)
 {
     if (mdd <= lddmc_true) return;
     mddnode_t n = LDD_GETNODE(mdd);
-    if (mddnode_getmark(n)) {
-        mddnode_setmark(n, 0);
+    if (nodes_scratch_ismarked(nodes, mdd)) {
+        nodes_scratch_unmark(nodes, mdd);
         lddmc_nodecount_levels_unmark(mddnode_getright(n));
         lddmc_nodecount_levels_unmark(mddnode_getdown(n));
     }
@@ -1917,8 +1929,10 @@ lddmc_nodecount_levels_unmark(MDD mdd)
 void
 lddmc_nodecount_levels(MDD mdd, size_t *variables)
 {
+    nodes_scratch_acquire(nodes);
     lddmc_nodecount_levels_mark(mdd, variables);
     lddmc_nodecount_levels_unmark(mdd);
+    nodes_scratch_release(nodes);
 }
 
 /**
@@ -1930,8 +1944,8 @@ lddmc_nodecount_mark(MDD mdd)
 {
     if (mdd <= lddmc_true) return 0;
     mddnode_t n = LDD_GETNODE(mdd);
-    if (mddnode_getmark(n)) return 0;
-    mddnode_setmark(n, 1);
+    if (nodes_scratch_ismarked(nodes, mdd)) return 0;
+    nodes_scratch_mark(nodes, mdd);
     return 1 + lddmc_nodecount_mark(mddnode_getdown(n)) + lddmc_nodecount_mark(mddnode_getright(n));
 }
 
@@ -1940,8 +1954,8 @@ lddmc_nodecount_unmark(MDD mdd)
 {
     if (mdd <= lddmc_true) return;
     mddnode_t n = LDD_GETNODE(mdd);
-    if (mddnode_getmark(n)) {
-        mddnode_setmark(n, 0);
+    if (nodes_scratch_ismarked(nodes, mdd)) {
+        nodes_scratch_unmark(nodes, mdd);
         lddmc_nodecount_unmark(mddnode_getright(n));
         lddmc_nodecount_unmark(mddnode_getdown(n));
     }
@@ -1950,8 +1964,10 @@ lddmc_nodecount_unmark(MDD mdd)
 size_t
 lddmc_nodecount(MDD mdd)
 {
+    nodes_scratch_acquire(nodes);
     size_t result = lddmc_nodecount_mark(mdd);
     lddmc_nodecount_unmark(mdd);
+    nodes_scratch_release(nodes);
     return result;
 }
 
@@ -2283,18 +2299,18 @@ VOID_TASK_IMPL_4(lddmc_visit_par, MDD, mdd, lddmc_visit_callbacks_t*, cbs, size_
  */
 
 static inline int
-lddmc_mark(mddnode_t node)
+lddmc_mark(MDD mdd)
 {
-    if (mddnode_getmark(node)) return 0;
-    mddnode_setmark(node, 1);
+    if (nodes_scratch_ismarked(nodes, mdd)) return 0;
+    nodes_scratch_mark(nodes, mdd);
     return 1;
 }
 
 static inline int
-lddmc_unmark(mddnode_t node)
+lddmc_unmark(MDD mdd)
 {
-    if (mddnode_getmark(node)) {
-        mddnode_setmark(node, 0);
+    if (nodes_scratch_ismarked(nodes, mdd)) {
+        nodes_scratch_unmark(nodes, mdd);
         return 1;
     } else {
         return 0;
@@ -2302,13 +2318,14 @@ lddmc_unmark(mddnode_t node)
 }
 
 static void
-lddmc_unmark_rec(mddnode_t node)
+lddmc_unmark_rec(MDD mdd)
 {
-    if (lddmc_unmark(node)) {
+    if (lddmc_unmark(mdd)) {
+        mddnode_t node = LDD_GETNODE(mdd);
         MDD node_right = mddnode_getright(node);
-        if (node_right > lddmc_true) lddmc_unmark_rec(LDD_GETNODE(node_right));
+        if (node_right > lddmc_true) lddmc_unmark_rec(node_right);
         MDD node_down = mddnode_getdown(node);
-        if (node_down > lddmc_true) lddmc_unmark_rec(LDD_GETNODE(node_down));
+        if (node_down > lddmc_true) lddmc_unmark_rec(node_down);
     }
 }
 
@@ -2323,8 +2340,8 @@ lddmc_fprintdot_rec(FILE* out, MDD mdd)
 
     // check mark
     mddnode_t n = LDD_GETNODE(mdd);
-    if (mddnode_getmark(n)) return;
-    mddnode_setmark(n, 1);
+    if (nodes_scratch_ismarked(nodes, mdd)) return;
+    nodes_scratch_mark(nodes, mdd);
 
     // print the node
     uint32_t val = mddnode_getvalue(n);
@@ -2369,8 +2386,8 @@ lddmc_fprintdot_unmark(MDD mdd)
 {
     if (mdd <= lddmc_true) return;
     mddnode_t n = LDD_GETNODE(mdd);
-    if (mddnode_getmark(n)) {
-        mddnode_setmark(n, 0);
+    if (nodes_scratch_ismarked(nodes, mdd)) {
+        nodes_scratch_unmark(nodes, mdd);
         for (;;) {
             lddmc_fprintdot_unmark(mddnode_getdown(n));
             mdd = mddnode_getright(n);
@@ -2402,10 +2419,12 @@ lddmc_fprintdot(FILE *out, MDD mdd)
         return;
     }
 
+    nodes_scratch_acquire(nodes);
     lddmc_fprintdot_rec(out, mdd);
     lddmc_fprintdot_unmark(mdd);
 
     fprintf(out, "}\n");
+    nodes_scratch_release(nodes);
 }
 
 void
@@ -2652,7 +2671,7 @@ lddmc_sha2_rec(MDD mdd, SHA256_CTX *ctx)
     }
 
     mddnode_t node = LDD_GETNODE(mdd);
-    if (lddmc_mark(node)) {
+    if (lddmc_mark(mdd)) {
         uint32_t val = mddnode_getvalue(node);
         SHA256_Update(ctx, (void*)&val, sizeof(uint32_t));
         lddmc_sha2_rec(mddnode_getdown(node), ctx);
@@ -2677,11 +2696,13 @@ lddmc_fprintsha(FILE *out, MDD mdd)
 void
 lddmc_getsha(MDD mdd, char *target)
 {
+    nodes_scratch_acquire(nodes);
     SHA256_CTX ctx;
     SHA256_Init(&ctx);
     lddmc_sha2_rec(mdd, &ctx);
-    if (mdd > lddmc_true) lddmc_unmark_rec(LDD_GETNODE(mdd));
+    if (mdd > lddmc_true) lddmc_unmark_rec(mdd);
     SHA256_End(&ctx, target);
+    nodes_scratch_release(nodes);
 }
 
 #ifndef NDEBUG

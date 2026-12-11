@@ -115,6 +115,7 @@ VOID_TASK_IMPL_1(zdd_gc_mark_rec, ZDD, zdd)
 {
     if (zdd == zdd_true) return;
     if (zdd == zdd_false) return;
+    if (zdd == zdd_invalid) return;
 
     // Mark, and if returns 0, we are done
     if (llmsset_mark(nodes, ZDD_GETINDEX(zdd)) != 0) {
@@ -162,19 +163,26 @@ zdd_count_protected(void)
 /**
  * Mark all external references (during garbage collection)
  */
+/* Mark the variables in buckets first, ..., first+count-1 of zdd_protected (see REFS_MARK_GRAIN) */
+VOID_TASK_2(zdd_gc_mark_protected_range, size_t, first, size_t, count)
+{
+    if (count > REFS_MARK_GRAIN) {
+        SPAWN(zdd_gc_mark_protected_range, first, count/2);
+        CALL(zdd_gc_mark_protected_range, first+count/2, count-count/2);
+        SYNC(zdd_gc_mark_protected_range);
+        return;
+    }
+    const size_t end = first + count;
+    uint64_t *it = protect_iter(&zdd_protected, first, end);
+    while (it != NULL) {
+        BDD *to_mark = (BDD*)protect_next(&zdd_protected, &it, end);
+        CALL(zdd_gc_mark_rec, *to_mark);
+    }
+}
+
 VOID_TASK_0(zdd_gc_mark_protected)
 {
-    // iterate through refs hash table, mark all found
-    size_t count=0;
-    uint64_t *it = protect_iter(&zdd_protected, 0, zdd_protected.refs_size);
-    while (it != NULL) {
-        BDD *to_mark = (BDD*)protect_next(&zdd_protected, &it, zdd_protected.refs_size);
-        SPAWN(zdd_gc_mark_rec, *to_mark);
-        count++;
-    }
-    while (count--) {
-        SYNC(zdd_gc_mark_rec);
-    }
+    CALL(zdd_gc_mark_protected_range, 0, zdd_protected.refs_size);
 }
 
 /**
@@ -197,7 +205,7 @@ SYLVAN_TLS zdd_refs_internal_t zdd_refs_key;
 
 VOID_TASK_2(zdd_refs_mark_p_par, ZDD**, begin, size_t, count)
 {
-    if (count < 32) {
+    if (count < REFS_STACK_MARK_GRAIN) {
         while (count) {
             zdd_gc_mark_rec(**(begin++));
             count--;
@@ -211,7 +219,7 @@ VOID_TASK_2(zdd_refs_mark_p_par, ZDD**, begin, size_t, count)
 
 VOID_TASK_2(zdd_refs_mark_r_par, ZDD*, begin, size_t, count)
 {
-    if (count < 32) {
+    if (count < REFS_STACK_MARK_GRAIN) {
         while (count) {
             zdd_gc_mark_rec(*begin++);
             count--;
@@ -225,7 +233,7 @@ VOID_TASK_2(zdd_refs_mark_r_par, ZDD*, begin, size_t, count)
 
 VOID_TASK_2(zdd_refs_mark_s_par, zdd_refs_task_t, begin, size_t, count)
 {
-    if (count < 32) {
+    if (count < REFS_STACK_MARK_GRAIN) {
         while (count) {
             Task *t = begin->t;
             if (!TASK_IS_STOLEN(t)) return;
@@ -412,8 +420,7 @@ zdd_makeleaf(uint16_t type, uint64_t value)
 
         index = custom ? llmsset_lookupc(nodes, n.a, n.b, &created) : llmsset_lookup(nodes, n.a, n.b, &created);
         if (index == 0) {
-            fprintf(stderr, "BDD Unique table full, %zu of %zu buckets filled!\n", llmsset_count_marked(nodes), llmsset_get_size(nodes));
-            exit(1);
+            sylvan_table_full("ZDD");
         }
     }
 
@@ -459,8 +466,7 @@ _zdd_makenode(uint32_t var, ZDD low, ZDD high)
 
         index = llmsset_lookup(nodes, n.a, n.b, &created);
         if (index == 0) {
-            fprintf(stderr, "BDD Unique table full, %zu of %zu buckets filled!\n", llmsset_count_marked(nodes), llmsset_get_size(nodes));
-            exit(1);
+            sylvan_table_full("ZDD");
         }
     }
 
@@ -489,8 +495,7 @@ zdd_makemapnode(uint32_t var, ZDD low, ZDD high)
 
         index = llmsset_lookup(nodes, n.a, n.b, &created);
         if (index == 0) {
-            fprintf(stderr, "BDD Unique table full, %zu of %zu buckets filled!\n", llmsset_count_marked(nodes), llmsset_get_size(nodes));
-            exit(1);
+            sylvan_table_full("ZDD");
         }
     }
 
@@ -1071,36 +1076,36 @@ static void
 zdd_unmark_rec(ZDD zdd)
 {
     zddnode_t n = ZDD_GETNODE(zdd);
-    if (!zddnode_getmark(n)) return;
-    zddnode_setmark(n, 0);
+    if (!nodes_scratch_ismarked(nodes, ZDD_GETINDEX(zdd))) return;
+    nodes_scratch_unmark(nodes, ZDD_GETINDEX(zdd));
     zdd_unmark_rec(zddnode_getlow(n));
     zdd_unmark_rec(zddnode_gethigh(n));
 }
 
 /**
  * Mark and count all nodes (internal & leaves) in the given ZDD.
- * Not thread-safe.
  */
 static size_t
 zdd_nodecount_mark(ZDD zdd)
 {
-    // Note: the True/False leaf can be marked/unmarked, as buckets 0--1 are unused
+    // The scratch bitmap includes the reserved terminal indices 0 and 1.
     zddnode_t n = ZDD_GETNODE(zdd);
-    if (zddnode_getmark(n)) return 0;
-    zddnode_setmark(n, 1);
+    if (nodes_scratch_ismarked(nodes, ZDD_GETINDEX(zdd))) return 0;
+    nodes_scratch_mark(nodes, ZDD_GETINDEX(zdd));
     return 1 + zdd_nodecount_mark(zddnode_getlow(n)) + zdd_nodecount_mark(zddnode_gethigh(n));
 }
 
 /**
  * Count the number of nodes (internal nodes plus leaves) in ZDDs.
- * Not thread-safe.
  */
 size_t
 zdd_nodecount(const ZDD *zdds, size_t count)
 {
+    nodes_scratch_acquire(nodes);
     size_t result = 0, i;
     for (i=0; i<count; i++) result += zdd_nodecount_mark(zdds[i]);
     for (i=0; i<count; i++) zdd_unmark_rec(zdds[i]);
+    nodes_scratch_release(nodes);
     return result;
 }
 
@@ -1846,8 +1851,8 @@ static void
 zdd_fprintdot_rec(FILE *out, ZDD zdd)
 {
     zddnode_t n = ZDD_GETNODE(zdd); // also works for zdd_false
-    if (zddnode_getmark(n)) return;
-    zddnode_setmark(n, 1);
+    if (nodes_scratch_ismarked(nodes, ZDD_GETINDEX(zdd))) return;
+    nodes_scratch_mark(nodes, ZDD_GETINDEX(zdd));
 
     if (ZDD_GETINDEX(zdd) == 0) {  // zdd == zdd_true || zdd == zdd_false
         fprintf(out, "0 [shape=box, style=filled, label=\"F\"];\n");
@@ -1871,6 +1876,7 @@ zdd_fprintdot_rec(FILE *out, ZDD zdd)
 void
 zdd_fprintdot(FILE *out, ZDD zdd)
 {
+    nodes_scratch_acquire(nodes);
     fprintf(out, "digraph \"DD\" {\n");
     fprintf(out, "graph [dpi = 300];\n");
     fprintf(out, "center = true;\n");
@@ -1883,6 +1889,7 @@ zdd_fprintdot(FILE *out, ZDD zdd)
     zdd_unmark_rec(zdd);
 
     fprintf(out, "}\n");
+    nodes_scratch_release(nodes);
 }
 
 /**
@@ -1931,7 +1938,8 @@ VOID_TASK_2(zdd_writer_add_visitor_post, ZDD, dd, sylvan_skiplist_t, sl)
 sylvan_skiplist_t
 zdd_writer_start(void)
 {
-    size_t sl_size = nodes->table_size > 0x7fffffff ? 0x7fffffff : nodes->table_size;
+    const size_t table_size = llmsset_get_size(nodes);
+    size_t sl_size = table_size > 0x7fffffff ? 0x7fffffff : table_size;
     return sylvan_skiplist_alloc(sl_size);
 }
 
