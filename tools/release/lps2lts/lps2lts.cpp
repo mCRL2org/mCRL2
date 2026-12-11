@@ -81,10 +81,12 @@ class lps2lts_tool: public parallel_tool<rewriter_tool<input_output_tool>>
                    "The algorithm to detect divergences is linear for every state, "
                    "so state space exploration becomes quadratic with this option enabled."
                    "The flag --trace can be used to generate traces to these divergences.", 'F');
-      desc.add_option("action", utilities::make_mandatory_argument("NAMES"),
-                   "report actions in the transition system that occur in the "
-                   "comma-separated list of action names NAMES. The flag --trace can be used to generate traces to these actions.",
-                   'a');
+      desc.add_option("action",
+        utilities::make_mandatory_argument("NAMES"),
+        "report actions in the transition system that occur in the "
+        "comma-separated list of action names NAMES; the name tau reports internal transitions. "
+        "The flag --trace can be used to generate traces to these actions.",
+        'a');
       desc.add_option("multiaction",
         utilities::make_mandatory_argument("MULTIACTIONS"),
         "report transitions labelled with one of the multi-actions in the comma-separated list "

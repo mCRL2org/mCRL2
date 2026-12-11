@@ -184,12 +184,20 @@ class action_detector
     std::size_t m_trace_count = 0;
     std::size_t m_max_trace_count;
 
+    static const core::identifier_string& tau_name()
+    {
+      static const core::identifier_string tau("tau");
+      return tau;
+    }
+
     // Returns a without its time.
     static lps::multi_action untimed(const lps::multi_action& a)
     {
       return a.has_time() ? lps::multi_action(a.actions()) : a;
     }
 
+    // Returns true if the multi-action of the summand contains an action with one of the names, or is tau and
+    // tau is one of the names.
     bool match_action(const lps::action_summand& summand) const
     {
       using utilities::detail::contains;
@@ -200,7 +208,7 @@ class action_detector
           return true;
         }
       }
-      return false;
+      return summand.multi_action().actions().empty() && contains(m_action_names, tau_name());
     }
 
     bool match_summand(std::size_t i) const
@@ -228,13 +236,18 @@ class action_detector
           filename += "_" + core::pp(a_i.label().name());
         }
       }
+      if (a.actions().empty() && contains(m_action_names, tau_name()))
+      {
+        filename += "_" + core::pp(tau_name());
+      }
       filename = filename + ".trc";
       return filename;
     }
 
   public:
-    // Reports the transitions whose multi-action contains an action with one of the action names, or is one
-    // of the multi-actions, after rewriting them with rewr. Time is ignored.
+    // Reports the transitions whose multi-action contains an action with one of the action names (where the name
+    // tau matches a multi-action without actions), or is one of the multi-actions, after rewriting them with
+    // rewr. Time is ignored.
     template<typename Specification>
     action_detector(const Specification& lpsspec,
       const data::rewriter& rewr,
