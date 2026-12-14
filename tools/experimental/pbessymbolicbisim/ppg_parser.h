@@ -60,11 +60,15 @@ public:
     std::vector<data::variable> domain;
     while(is_universal ? is_forall(expr) : is_exists(expr))
     {
-      const data::variable_list& variables = accessors::var(expr);
-      // Remove the outer variables that are shadowed by this quantifier.
-      std::erase_if(domain, [&](const data::variable& v)
-        { return std::find(variables.begin(), variables.end(), v) != variables.end(); });
-      domain.insert(domain.end(), variables.begin(), variables.end());
+      for(const data::variable& v: accessors::var(expr))
+      {
+        // An inner quantifier may shadow a variable of an outer one, but the
+        // domain must not contain duplicates.
+        if(std::find(domain.begin(), domain.end(), v) == domain.end())
+        {
+          domain.push_back(v);
+        }
+      }
       expr = accessors::arg(expr);
     }
     m_quantification_domain = data::variable_list(domain.begin(), domain.end());
@@ -200,6 +204,8 @@ public:
         }
         else
         {
+          // The kind of quantifier is not stored in the summand, it follows from m_is_conjunctive.
+          assert(!is_exists(expr));
           m_summands.emplace_back(expr);
         }
       }
@@ -224,6 +230,8 @@ public:
         }
         else
         {
+          // The kind of quantifier is not stored in the summand, it follows from m_is_conjunctive.
+          assert(!is_forall(expr));
           m_summands.emplace_back(expr);
         }
       }
