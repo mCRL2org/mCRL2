@@ -426,7 +426,6 @@ pbes to_ppg(pbes x)
   algorithms::normalize(x);
   ppg_rewriter f(x.equations());
   f.apply(x);
-  mCRL2log(log::log_level_t::debug) << core::detail::print_list(f.equations) << std::endl;
   pbes result(
       x.data(),
       f.equations,
