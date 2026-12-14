@@ -689,7 +689,6 @@ class pbes_constelm_algorithm
             if (del_i != m_qvars.rend())
             {
               // Remove quantified variables up to and including del_i
-              mCRL2log(log::log_level_t::debug) << "found_set " << del_i->to_string() << std::endl;
               for (const data::variable& v: vars_deleted)
               {
                 del_i->erase(v);
