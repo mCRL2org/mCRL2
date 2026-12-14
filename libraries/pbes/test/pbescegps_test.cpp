@@ -66,6 +66,195 @@ static pbescegps_options default_options()
   return opts;
 }
 
+BOOST_AUTO_TEST_CASE(test_approximation_timing_format)
+{
+  BOOST_CHECK_EQUAL(format_approximation_timing("under-approximation", 0.105), "under-approximation took 0.105s");
+  BOOST_CHECK_EQUAL(format_approximation_timing("over-approximation", 0.0, true),
+    "over-approximation took 0.000s (cached)");
+  BOOST_CHECK_EQUAL(format_approximation_timing("over-approximation", 12.3456), "over-approximation took 12.346s");
+}
+
+BOOST_AUTO_TEST_CASE(test_round_timing_format)
+{
+  BOOST_CHECK_EQUAL(format_round_timing(1, 0.214), "round 1 took 0.214s");
+  BOOST_CHECK_EQUAL(format_round_timing(10, 12.3456), "round 10 took 12.346s");
+}
+
+namespace
+{
+// Receives the messages that are written through the mCRL2 logger, so that a
+// test can assert on the exact lines produced by the refinement loop.
+class capturing_output_policy : public log::output_policy
+{
+public:
+  std::string text;
+
+  void output(log::log_level_t, time_t, const std::string& msg, bool) override
+  {
+    text += msg;
+  }
+};
+
+// Registers a capturing policy for the duration of a scope.
+class scoped_output_policy
+{
+public:
+  scoped_output_policy()
+  {
+    log::logger::register_output_policy(m_policy);
+  }
+
+  ~scoped_output_policy()
+  {
+    log::logger::unregister_output_policy(m_policy);
+  }
+
+  const capturing_output_policy& policy() const
+  {
+    return m_policy;
+  }
+
+private:
+  capturing_output_policy m_policy;
+};
+
+// Redirects std::cerr for the duration of a scope. solve() writes its YAML
+// timing block to std::cerr, bypassing the logger.
+class scoped_cerr_capture
+{
+public:
+  scoped_cerr_capture()
+    : m_old(std::cerr.rdbuf(m_captured.rdbuf()))
+  {}
+
+  ~scoped_cerr_capture()
+  {
+    std::cerr.rdbuf(m_old);
+  }
+
+  std::string str() const
+  {
+    return m_captured.str();
+  }
+
+private:
+  std::ostringstream m_captured;
+  std::streambuf* m_old;
+};
+} // namespace
+
+// The first parameter of the named equation.
+static data::variable first_parameter(const pbes& p, const std::string& eq_name)
+{
+  const pbes_equation& eq = detail::find_equation_by_name(p, core::identifier_string(eq_name))->get();
+  return atermpp::down_cast<data::variable>(*eq.variable().parameters().begin());
+}
+
+// A second solve of the same abstracted PBES is served from the solution cache,
+// and the timing result has to say so.
+BOOST_AUTO_TEST_CASE(test_cache_hit_is_reported)
+{
+  pbes p = txt2pbes("pbes nu X(n: Nat) = (val(n < 5)) && X(n + 1); init X(0);");
+  pbescegps_options opts = default_options();
+  opts.use_solution_cache = true;
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  abstract_param_state state;
+  state.add_abstracted_variable(p, core::identifier_string("X"), first_parameter(p, "X"));
+
+  structure_graph first_graph;
+  const auto [first_result, first_timing] = iterator.solve_approximation_cached(p, state, true, opts, first_graph);
+  BOOST_CHECK(!first_timing.cached);
+  BOOST_CHECK(first_timing.seconds >= 0.0);
+
+  structure_graph second_graph;
+  const auto [second_result, second_timing] = iterator.solve_approximation_cached(p, state, true, opts, second_graph);
+  BOOST_CHECK(second_timing.cached);
+  BOOST_CHECK_EQUAL(first_result, second_result);
+  BOOST_CHECK_EQUAL(first_graph.extent(), second_graph.extent());
+}
+
+// A run that starts with nothing to abstract solves the original PBES; that
+// solve has to be timed too, otherwise the most expensive part of the run is
+// invisible.
+BOOST_AUTO_TEST_CASE(test_final_solve_is_reported)
+{
+  scoped_output_policy output;
+  log::scoped_reporting_level level(log::log_level_t::verbose);
+
+  pbes p = txt2pbes("pbes nu X = true; init X;");
+  abstract_param_state final_state;
+  pbescegps_iterator iterator;
+  BOOST_REQUIRE(iterator.run_cegps_algorithm(p, default_options(), final_state));
+
+  BOOST_CHECK(output.policy().text.find("final solve took ") != std::string::npos);
+}
+
+// The refinement loop reports one line per approximation and one per round at
+// verbose level.
+BOOST_AUTO_TEST_CASE(test_refinement_reports_timing_at_verbose)
+{
+  scoped_output_policy output;
+  log::scoped_reporting_level level(log::log_level_t::verbose);
+
+  pbes p = txt2pbes("pbes nu X(b: Bool) = (val(b)) && X(!b); init X(true);");
+  abstract_param_state final_state;
+  pbescegps_iterator iterator;
+  BOOST_CHECK(!iterator.run_cegps_algorithm(p, default_options(), final_state));
+
+  const std::string& text = output.policy().text;
+  BOOST_CHECK(text.find("under-approximation took ") != std::string::npos);
+  BOOST_CHECK(text.find("round 1 took ") != std::string::npos);
+}
+
+// Nothing new is printed at the default (info) level.
+BOOST_AUTO_TEST_CASE(test_refinement_reports_no_timing_at_info)
+{
+  scoped_output_policy output;
+
+  pbes p = txt2pbes("pbes nu X(b: Bool) = (val(b)) && X(!b); init X(true);");
+  abstract_param_state final_state;
+  pbescegps_iterator iterator;
+  BOOST_CHECK(!iterator.run_cegps_algorithm(p, default_options(), final_state));
+
+  BOOST_CHECK(output.policy().text.find("under-approximation took ") == std::string::npos);
+  BOOST_CHECK(output.policy().text.find("round 1 took ") == std::string::npos);
+}
+
+// solve() keeps its YAML timing block for direct callers such as pbesfindabs,
+// and the refinement loop can switch it off in favour of the one-line report.
+BOOST_AUTO_TEST_CASE(test_solve_timing_report_can_be_suppressed)
+{
+  log::scoped_reporting_level level(log::log_level_t::verbose);
+  pbes p = txt2pbes("pbes nu X(n: Nat) = (val(n < 5)) && X(n + 1); init X(0);");
+  pbescegps_options opts = default_options();
+  opts.use_solution_cache = false;
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  abstract_param_state state;
+  state.add_abstracted_variable(p, core::identifier_string("X"), first_parameter(p, "X"));
+
+  structure_graph reported_graph;
+  std::string reported;
+  {
+    scoped_cerr_capture capture;
+    iterator.solve_approximation_cached(p, state, true, opts, reported_graph);
+    reported = capture.str();
+  }
+  BOOST_CHECK(reported.find("solving approximation") != std::string::npos);
+
+  structure_graph suppressed_graph;
+  std::string suppressed;
+  {
+    scoped_cerr_capture capture;
+    iterator.solve_approximation_cached(p, state, true, opts, suppressed_graph, solve_timing::suppress);
+    suppressed = capture.str();
+  }
+  BOOST_CHECK(suppressed.find("solving approximation") == std::string::npos);
+}
+
 BOOST_AUTO_TEST_CASE(test_remaining_parameter_cache_key_preserves_order)
 {
   pbes first = txt2pbes("pbes nu X(a: Bool, b: Bool) = val(a); init X(false, true);");
@@ -298,8 +487,8 @@ BOOST_AUTO_TEST_CASE(test_select_variable_strategy_alignment)
   // over-approximation TRUE, so the refinement machinery is required.
   structure_graph under_graph;
   structure_graph over_graph;
-  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph));
-  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph));
+  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph).first);
+  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph).first);
 
   // The FALSE vertex in the under-approximation mismatches its counterpart in
   // the over-approximation, so select_variable is reached immediately.
@@ -343,8 +532,8 @@ BOOST_AUTO_TEST_CASE(test_step_decorations_intermediate_vertex)
 
   structure_graph under_graph;
   structure_graph over_graph;
-  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph));
-  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph));
+  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph).first);
+  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph).first);
 
   pbes under_pbes = iterator.apply_abstraction_to_pbes(p, state, false, opts);
   pbes over_pbes = iterator.apply_abstraction_to_pbes(p, state, true, opts);
@@ -628,8 +817,8 @@ BOOST_AUTO_TEST_CASE(test_structure_graph_binary_round_trip)
 
   structure_graph under_graph;
   structure_graph over_graph;
-  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph));
-  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph));
+  BOOST_CHECK(!iterator.solve_approximation_cached(p, state, false, opts, under_graph).first);
+  BOOST_CHECK(iterator.solve_approximation_cached(p, state, true, opts, over_graph).first);
 
   const std::string filename = (std::filesystem::temp_directory_path() / "pbescegps_sgraph_test.bin").string();
 

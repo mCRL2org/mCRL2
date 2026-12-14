@@ -64,6 +64,7 @@
 #include "mcrl2/utilities/exception.h"
 #include "mcrl2/utilities/execution_timer.h"
 #include "mcrl2/utilities/logger.h"
+#include "mcrl2/utilities/stopwatch.h"
 #include <atomic>
 #include <boost/asio.hpp>
 #include <boost/asio/buffer.hpp>
@@ -74,11 +75,13 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <vector>
 
 namespace mcrl2::pbes_system
@@ -92,6 +95,40 @@ inline std::string structure_graph_temp_path()
   return (std::filesystem::temp_directory_path()
           / ("pbescegps_" + std::to_string(stamp) + "_" + std::to_string(++counter) + ".sgraph"))
     .string();
+}
+
+// Controls whether solve() writes its YAML timing block to std::cerr. The CEGPS
+// refinement loop reports single-line timings instead and switches the block off;
+// direct callers such as pbesfindabs keep the default.
+enum class solve_timing
+{
+  report,
+  suppress
+};
+
+// Measurements of a single under- or over-approximation solve.
+struct approximation_timing
+{
+  bool cached = false;
+  double seconds = 0.0;
+};
+
+// Single-line timing messages of the CEGPS refinement loop. These are kept as free
+// functions so that their exact text can be unit-tested.
+inline std::string format_approximation_timing(const std::string& phase, double seconds, bool cached = false)
+{
+  std::ostringstream out;
+  out << phase << " took " << std::fixed << std::setprecision(3) << seconds << "s";
+  if (cached)
+    out << " (cached)";
+  return out.str();
+}
+
+inline std::string format_round_timing(std::size_t round, double seconds)
+{
+  std::ostringstream out;
+  out << "round " << round << " took " << std::fixed << std::setprecision(3) << seconds << "s";
+  return out.str();
 }
 
 #ifdef MCRL2_ENABLE_SYLVAN
@@ -203,7 +240,9 @@ public:
     return *m_datar;
   }
 
-  std::pair<bool, structure_graph> solve(const pbes& p, pbescegps_options options)
+  std::pair<bool, structure_graph> solve(const pbes& p,
+    pbescegps_options options,
+    solve_timing timing = solve_timing::report)
   {
     pbes p_copy(p);
     utilities::execution_timer timer;
@@ -305,7 +344,7 @@ public:
                                           << m_solved_graph.extent() << " vertices)" << std::endl;
     }
     timer.finish("solving approximation");
-    if (mcrl2::log::mCRL2logEnabled(log::log_level_t::verbose))
+    if (timing == solve_timing::report && mcrl2::log::mCRL2logEnabled(log::log_level_t::verbose))
     {
       timer.report();
     }
@@ -314,8 +353,10 @@ public:
   }
 
   // Solves the underapproximated PBES using structure graph solving
-  std::pair<bool, structure_graph>
-  solve_approximation(const pbes& p, pbescegps_options options, const bool& is_overapproximation)
+  std::pair<bool, structure_graph> solve_approximation(const pbes& p,
+    pbescegps_options options,
+    const bool& is_overapproximation,
+    solve_timing timing = solve_timing::report)
   {
     data::mutable_map_substitution<> sigma;
     pbes p_copy(p);
@@ -326,7 +367,7 @@ public:
     {
       mCRL2log(log::log_level_t::verbose)
         << "Solving " << (is_overapproximation ? "over" : "under") << "approximated PBES" << std::endl;
-      return solve(p_copy, options);
+      return solve(p_copy, options, timing);
     }
     catch (const std::exception& e)
     {
@@ -350,12 +391,14 @@ public:
   // Solves an under- or over-approximation of the PBES, reusing a previously cached
   // result and structure graph when the same set of equation parameters remains
   // after simplification.
-  bool solve_approximation_cached(const pbes& p,
+  std::pair<bool, approximation_timing> solve_approximation_cached(const pbes& p,
     abstract_param_state& state,
     bool is_overapproximation,
     const pbescegps_options& options,
-    structure_graph& graph)
+    structure_graph& graph,
+    solve_timing timing = solve_timing::report)
   {
+    stopwatch timer;
     pbes p_approx = apply_abstraction_to_pbes(p, state, is_overapproximation, options);
 
     std::map<core::identifier_string, std::vector<data::variable>> remaining_parameters
@@ -364,40 +407,42 @@ public:
     auto key = std::make_pair(remaining_parameters, is_overapproximation);
     if (options.use_solution_cache)
     {
-      auto cached = m_solution_cache.find(key);
-      if (cached != m_solution_cache.end())
+      auto cached_entry = m_solution_cache.find(key);
+      if (cached_entry != m_solution_cache.end())
       {
         mCRL2log(log::log_level_t::verbose)
           << "Using cached " << (is_overapproximation ? "over" : "under")
-          << "-approximation with result: " << (cached->second.first ? "TRUE" : "FALSE") << std::endl;
+          << "-approximation with result: " << (cached_entry->second.first ? "TRUE" : "FALSE") << std::endl;
         mCRL2log(log::log_level_t::verbose) << "Remaining parameters:" << std::endl;
         for (const auto& [eq_name, variables]: remaining_parameters)
         {
           mCRL2log(log::log_level_t::verbose)
             << "  " << eq_name << ": " << core::detail::print_list(variables) << std::endl;
         }
-        graph = cached->second.second;
-        return cached->second.first;
+        graph = cached_entry->second.second;
+        return {cached_entry->second.first, approximation_timing{true, timer.seconds()}};
       }
     }
 
-    auto [result, solved_graph] = solve_approximation(p_approx, options, is_overapproximation);
+    auto [result, solved_graph] = solve_approximation(p_approx, options, is_overapproximation, timing);
     graph = solved_graph;
     if (options.use_solution_cache)
     {
       m_solution_cache[key] = {result, solved_graph};
     }
-    return result;
+    return {result, approximation_timing{false, timer.seconds()}};
   }
 
 #ifdef MCRL2_ENABLE_SYLVAN
-  std::shared_ptr<detail::symbolic_approximation> solve_approximation_lazy_cached(const pbes& p,
+  std::pair<std::shared_ptr<detail::symbolic_approximation>, approximation_timing>
+  solve_approximation_lazy_cached(const pbes& p,
     abstract_param_state& state,
     bool is_overapproximation,
     const pbescegps_options& options,
     const symbolic_reachability_options& reach_options,
     const data::rewriter* shared_rewriter)
   {
+    stopwatch timer;
     pbes p_approx = apply_abstraction_to_pbes(p, state, is_overapproximation, options);
     const solution_cache_key key = {compute_remaining_parameters(p_approx), is_overapproximation};
     std::optional<lazy_solution_cache_entry>& slot = is_overapproximation ? m_lazy_over_cache : m_lazy_under_cache;
@@ -412,7 +457,7 @@ public:
         mCRL2log(log::log_level_t::verbose)
           << "  " << eq_name << ": " << core::detail::print_list(variables) << std::endl;
       }
-      return slot->solver;
+      return {slot->solver, approximation_timing{true, timer.seconds()}};
     }
 
     auto solver = std::make_shared<detail::symbolic_approximation>(p_approx, reach_options, shared_rewriter);
@@ -420,7 +465,7 @@ public:
     {
       slot = lazy_solution_cache_entry{.key = key, .solver = solver};
     }
-    return solver;
+    return {solver, approximation_timing{false, timer.seconds()}};
   }
 #endif
 
@@ -1080,6 +1125,7 @@ public:
     print_abstraction_summary(state);
 
     // Iterative refinement loop
+    std::size_t round = 0;
     do
     {
       // Check if all equations have empty abstraction sets
@@ -1097,23 +1143,33 @@ public:
       {
         mCRL2log(log::log_level_t::debug) << "No parameters to abstract, solving normally." << std::endl;
         final_state = state;
+        stopwatch timer;
         if (options.solve_symbolic_lazy)
         {
 #ifdef MCRL2_ENABLE_SYLVAN
           detail::symbolic_approximation approx(p, lazy_reach_options, lazy_shared_rewriter);
-          return approx.result();
+          const bool result = approx.result();
+          mCRL2log(log::log_level_t::verbose)
+            << format_approximation_timing("final solve", timer.seconds()) << std::endl;
+          return result;
 #else
           throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
 #endif
         }
-        auto [result, graph] = solve(p, options);
+        const bool result = solve(p, options, solve_timing::suppress).first;
+        mCRL2log(log::log_level_t::verbose)
+          << format_approximation_timing("final solve", timer.seconds()) << std::endl;
         return result;
       }
+
+      ++round;
+      stopwatch round_timer;
 
       // Try under-approximation
       mCRL2log(log::log_level_t::verbose) << "Trying under-approximation..." << std::endl;
       structure_graph under_graph;
       bool under_result = false;
+      approximation_timing under_timing;
 #ifdef MCRL2_ENABLE_SYLVAN
       std::shared_ptr<detail::symbolic_approximation> under_solver;
       std::unique_ptr<detail::lazy_symbolic_refinement_graph> under_lazy;
@@ -1121,8 +1177,14 @@ public:
       if (options.solve_symbolic_lazy)
       {
 #ifdef MCRL2_ENABLE_SYLVAN
-        under_solver
-          = solve_approximation_lazy_cached(p, state, false, options, lazy_reach_options, lazy_shared_rewriter);
+        const auto [solver, timing] = solve_approximation_lazy_cached(p,
+          state,
+          false,
+          options,
+          lazy_reach_options,
+          lazy_shared_rewriter);
+        under_solver = solver;
+        under_timing = timing;
         under_result = under_solver->result();
 #else
         throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
@@ -1130,14 +1192,20 @@ public:
       }
       else
       {
-        under_result = solve_approximation_cached(p, state, false, options, under_graph);
+        const auto [result, timing]
+          = solve_approximation_cached(p, state, false, options, under_graph, solve_timing::suppress);
+        under_result = result;
+        under_timing = timing;
       }
+      mCRL2log(log::log_level_t::verbose)
+        << format_approximation_timing("under-approximation", under_timing.seconds, under_timing.cached) << std::endl;
 
       if (under_result)
       {
         mCRL2log(log::log_level_t::verbose) << "Under-approximation solved to TRUE" << std::endl;
         print_abstraction_summary(state);
         final_state = state;
+        mCRL2log(log::log_level_t::verbose) << format_round_timing(round, round_timer.seconds()) << std::endl;
         return true;
       }
 
@@ -1145,6 +1213,7 @@ public:
       mCRL2log(log::log_level_t::verbose) << "Trying over-approximation..." << std::endl;
       structure_graph over_graph;
       bool over_result = false;
+      approximation_timing over_timing;
 #ifdef MCRL2_ENABLE_SYLVAN
       std::shared_ptr<detail::symbolic_approximation> over_solver;
       std::unique_ptr<detail::lazy_symbolic_refinement_graph> over_lazy;
@@ -1152,8 +1221,14 @@ public:
       if (options.solve_symbolic_lazy)
       {
 #ifdef MCRL2_ENABLE_SYLVAN
-        over_solver
-          = solve_approximation_lazy_cached(p, state, true, options, lazy_reach_options, lazy_shared_rewriter);
+        const auto [solver, timing] = solve_approximation_lazy_cached(p,
+          state,
+          true,
+          options,
+          lazy_reach_options,
+          lazy_shared_rewriter);
+        over_solver = solver;
+        over_timing = timing;
         over_result = over_solver->result();
 #else
         throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
@@ -1161,14 +1236,20 @@ public:
       }
       else
       {
-        over_result = solve_approximation_cached(p, state, true, options, over_graph);
+        const auto [result, timing]
+          = solve_approximation_cached(p, state, true, options, over_graph, solve_timing::suppress);
+        over_result = result;
+        over_timing = timing;
       }
+      mCRL2log(log::log_level_t::verbose)
+        << format_approximation_timing("over-approximation", over_timing.seconds, over_timing.cached) << std::endl;
 
       if (!over_result)
       {
         mCRL2log(log::log_level_t::verbose) << "Over-approximation solved to FALSE" << std::endl;
         print_abstraction_summary(state);
         final_state = state;
+        mCRL2log(log::log_level_t::verbose) << format_round_timing(round, round_timer.seconds()) << std::endl;
         return false;
       }
 
@@ -1246,6 +1327,7 @@ public:
         make_data_closed(p, state);
       }
       print_abstraction_summary(state);
+      mCRL2log(log::log_level_t::verbose) << format_round_timing(round, round_timer.seconds()) << std::endl;
     }
     while (true);
 

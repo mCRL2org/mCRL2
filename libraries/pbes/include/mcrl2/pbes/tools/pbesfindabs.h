@@ -931,7 +931,7 @@ private:
     cegps.use_solution_cache = false;
 
     structure_graph graph;
-    bool result = solver.solve_approximation_cached(p, state, is_overapproximation, cegps, graph);
+    bool result = solver.solve_approximation_cached(p, state, is_overapproximation, cegps, graph).first;
     return (is_overapproximation ? !result : result) ? abstraction_set_verdict::valid
                                                      : abstraction_set_verdict::blocked;
   }
