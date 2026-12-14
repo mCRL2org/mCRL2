@@ -407,6 +407,7 @@ struct ppg_rewriter: public pbes_expression_traverser<ppg_rewriter>
     variable_stack.pop();
     assert(variable==x.variable());
     mode_stack.pop();
+    quantifier_variable_stack.pop();
     pbes_expression expr = expression_stack.top();
     pbes_equation e(symbol, variable, expr);
     equations.push_back(e);
@@ -425,6 +426,7 @@ pbes to_ppg(pbes x)
   algorithms::normalize(x);
   ppg_rewriter f(x.equations());
   f.apply(x);
+  mCRL2log(log::log_level_t::debug) << core::detail::print_list(f.equations) << std::endl;
   pbes result(
       x.data(),
       f.equations,
