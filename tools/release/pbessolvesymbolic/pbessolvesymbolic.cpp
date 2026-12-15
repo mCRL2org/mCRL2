@@ -982,13 +982,13 @@ void solve(pbes_system::pbes pbesspec,
         pbessolve_options.number_of_threads
           = 1; // If we spawn multiple threads here, the threads of Sylvan and the explicit exploration will interfere
 
-        // At this point compute_strategy=true, so both strategies must have been populated by solve().
-        if (!solution.strategy[0].has_value() || !solution.strategy[1].has_value())
+        // At this point compute_strategy=true, so the strategy of the winner must have been computed.
+        const std::optional<symbolic_strategy>& computed = solution.strategy[result ? 0 : 1];
+        if (!computed)
         {
-          throw mcrl2::runtime_error("Expected strategies to be computed, but they were not.");
+          throw mcrl2::runtime_error("Expected the strategy of the winner to be computed, but it was not.");
         }
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        const symbolic_strategy& winning_strategy = result ? *solution.strategy[0] : *solution.strategy[1];
+        const symbolic_strategy& winning_strategy = *computed;
         mCRL2log(log::log_level_t::verbose) << "Strategy of the winner: "
                                             << (options_.strategy_repr == strategy_representation::layers
                                                    ? std::to_string(winning_strategy.layers().size()) + " layers with "

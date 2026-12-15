@@ -163,8 +163,12 @@ static sylvan::ldds::ldd lookup_relation(const pbes_system::symbolic_strategy& s
   ldd result = empty_set();
   for (const std::vector<std::uint32_t>& x: ldd_solutions(domain))
   {
-    const std::size_t i = lookup.find_layer(x).value();
-    result = union_(result, merge(cube(x), strategy.layers()[i].second));
+    const std::optional<std::size_t> i = lookup.find_layer(x);
+    BOOST_CHECK(i.has_value());
+    if (i)
+    {
+      result = union_(result, merge(cube(x), strategy.layers()[*i].second));
+    }
   }
   return result;
 }
@@ -221,13 +225,18 @@ static std::pair<bool, std::array<decoded_strategy, 2>> solve_with_strategy(cons
     solution = solver.partial_solve(reach.initial_state(), V, reach.I(), reach.deadlocks(), reach.partial_solution());
   }
   BOOST_CHECK(solution.solution_found(reach.initial_state()));
-  for (const std::optional<pbes_system::symbolic_strategy>& strategy: solution.strategy)
+  std::array<decoded_strategy, 2> decoded;
+  for (std::size_t player = 0; player < 2; ++player)
   {
-    check_lookup(strategy.value());
+    const std::optional<pbes_system::symbolic_strategy>& strategy = solution.strategy[player];
+    BOOST_CHECK(strategy.has_value());
+    if (strategy)
+    {
+      check_lookup(*strategy);
+      decoded[player] = decode(lookup_relation(*strategy), reach.data_index());
+    }
   }
-  return {includes(solution.winning[0], reach.initial_state()),
-    {decode(lookup_relation(solution.strategy[0].value()), reach.data_index()),
-      decode(lookup_relation(solution.strategy[1].value()), reach.data_index())}};
+  return {includes(solution.winning[0], reach.initial_state()), decoded};
 }
 
 /// \brief Checks that the second instantiation reads the same strategy from the layers as from the relation

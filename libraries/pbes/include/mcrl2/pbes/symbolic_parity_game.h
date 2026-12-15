@@ -429,6 +429,12 @@ class symbolic_parity_game
       return "[" + utilities::string_join(layers, ", ") + "]";
     }
 
+    /// \returns "  name = S\n" in human readable form, or the empty string if no strategy is computed.
+    std::string print_strategy(const std::string& name, const std::optional<symbolic_strategy>& S) const
+    {
+      return S ? "  " + name + " = " + print_strategy(*S) + "\n" : "";
+    }
+
     /// \returns An empty strategy if strategies are computed, and std::nullopt otherwise.
     std::optional<symbolic_strategy> empty_strategy() const
     {
@@ -479,9 +485,9 @@ class symbolic_parity_game
       {
         mCRL2log(log::log_level_t::trace) << "safe_attractor: start iteration " << iter << "\n";
         mCRL2log(log::log_level_t::trace) << "  Z = " << print_nodes(Z) << "\n"
-                             << "  todo = " << print_nodes(todo) << "\n"
-                             << "  Zoutside = " << print_nodes(Zoutside) << "\n"
-                             << (strategy.has_value() ? "  strategy = " + print_strategy(strategy.value()) + "\n" : "");
+                                          << "  todo = " << print_nodes(todo) << "\n"
+                                          << "  Zoutside = " << print_nodes(Zoutside) << "\n"
+                                          << print_strategy("strategy", strategy);
 
         // Terminate early when a vertex in T was found.
         if (intersect(T, Z) != empty_set() )
@@ -494,14 +500,13 @@ class symbolic_parity_game
         const auto& [pred, pred_strategy]
           = safe_control_predecessors_impl(alpha, todo, Zoutside, Zoutside, V, Vplayer, I, m_compute_strategy);
         mCRL2log(log::log_level_t::trace) << "safe_attractor: computed safe_control_predecessors\n"
-          << "  pred = " << print_nodes(pred) << "\n"
-          << (pred_strategy.has_value() ? "  pred_strategy = " + print_strategy(pred_strategy.value()) + "\n" : "");
+                                          << "  pred = " << print_nodes(pred) << "\n"
+                                          << print_strategy("pred_strategy", pred_strategy);
 
         todo = minus(pred, Z);
         if (m_compute_strategy)
         {
-          // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-          strategy->add(pred_strategy.value());
+          add_strategy(strategy, pred_strategy);
         }
         Z = union_(Z, todo);
         Zoutside = minus(Zoutside, todo);
@@ -518,9 +523,9 @@ class symbolic_parity_game
 
       mCRL2log(log::log_level_t::trace) << "safe_attractor: start iteration " << iter << "\n";
       mCRL2log(log::log_level_t::trace) << "  Z = " << print_nodes(Z) << "\n"
-                           << "  todo = " << print_nodes(todo) << "\n"
-                           << "  Zoutside = " << print_nodes(Zoutside) << "\n"
-                           << (strategy.has_value() ? "  strategy = " + print_strategy(strategy.value()) + "\n" : "");
+                                        << "  todo = " << print_nodes(todo) << "\n"
+                                        << "  Zoutside = " << print_nodes(Zoutside) << "\n"
+                                        << print_strategy("strategy", strategy);
       return std::make_pair(Z, strategy);
     }
 
@@ -675,8 +680,7 @@ class symbolic_parity_game
         << "compute_total_graph: extending winning sets using attractor set computations. Initial winning sets are:\n"
         << "  W[0] = " << print_nodes(winning[0]) << "\n"
         << "  W[1] = " << print_nodes(winning[1]) << "\n"
-        << (strategy[0].has_value() ? "  S[0] = " + print_strategy(strategy[0].value()) + "\n" : "") // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-        << (strategy[1].has_value() ? "  S[1] = " + print_strategy(strategy[1].value()) + "\n" : ""); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+        << print_strategy("S[0]", strategy[0]) << print_strategy("S[1]", strategy[1]);
 
       std::array<std::optional<symbolic_strategy>, 2> attr_strategy;
       mCRL2log(log::log_level_t::trace) << "compute_total_graph: compute safe attractor into W[0]\n";
@@ -686,11 +690,11 @@ class symbolic_parity_game
       std::tie(winning[1], attr_strategy[1]) = safe_attractor(winning[1], 1, V, Vplayer, I);
 
       mCRL2log(log::log_level_t::trace) << "compute_total_graph: extended winning sets to:\n"
-                           << "  W[0] = " << print_nodes(winning[0]) << "\n"
-                           << "  W[1] = " << print_nodes(winning[1]) << "\n"
-                           << "with attractor strategy:\n"
-                           << (attr_strategy[0].has_value() ? "  S[0] = " + print_strategy(attr_strategy[0].value()) + "\n" : "") // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-                           << (attr_strategy[1].has_value() ? "  S[1] = " + print_strategy(attr_strategy[1].value()) + "\n" : ""); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+                                        << "  W[0] = " << print_nodes(winning[0]) << "\n"
+                                        << "  W[1] = " << print_nodes(winning[1]) << "\n"
+                                        << "with attractor strategy:\n"
+                                        << print_strategy("S[0]", attr_strategy[0])
+                                        << print_strategy("S[1]", attr_strategy[1]);
 
       // Update strategy with attractor strategy. Note this is done in-place
       if (m_compute_strategy) 
@@ -701,14 +705,12 @@ class symbolic_parity_game
           {
             strategy[alpha] = empty_strategy();
           }
-          // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-          strategy[alpha]->add(attr_strategy[alpha].value());
+          add_strategy(strategy[alpha], attr_strategy[alpha]);
         }
       }
 
       mCRL2log(log::log_level_t::trace) << "compute_total_graph: combined strategies are:\n"
-                           << (strategy[0].has_value() ? "  S[0] = " + print_strategy(strategy[0].value()) + "\n" : "") // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-                           << (strategy[1].has_value() ? "  S[1] = " + print_strategy(strategy[1].value()) + "\n" : ""); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+                                        << print_strategy("S[0]", strategy[0]) << print_strategy("S[1]", strategy[1]);
 
       // After removing the deadlock (winning) states the resulting set of states is a total graph.
       return minus(minus(V, winning[0]), winning[1]);
@@ -954,10 +956,10 @@ private:
       }
 
       mCRL2log(log::log_level_t::trace) << "safe_control_predecessors_impl: initialized to\n"
-        << "  P = " << print_nodes(P) << "\n"
-        << "  Palpha = " << print_nodes(Palpha) << "\n"
-        << "  Pforced = " << print_nodes(Pforced) << "\n"
-        << (strategy.has_value() ? "  strategy = " + print_strategy(strategy.value()) + "\n" : "");
+                                        << "  P = " << print_nodes(P) << "\n"
+                                        << "  Palpha = " << print_nodes(Palpha) << "\n"
+                                        << "  Pforced = " << print_nodes(Pforced) << "\n"
+                                        << print_strategy("strategy", strategy);
 
       // Removing the predecessors group by group gives the same set as removing the predecessors
       // of all groups at once, since predecessors(U, V, group) = predecessors(U', V, group) ∩ U for U ⊆ U'.

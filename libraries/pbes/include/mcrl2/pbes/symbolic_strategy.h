@@ -223,6 +223,29 @@ public:
   }
 };
 
+/// \brief Adds the moves of other to strategy. Both are engaged if strategies are computed, and neither otherwise.
+inline void add_strategy(std::optional<symbolic_strategy>& strategy, const std::optional<symbolic_strategy>& other)
+{
+  if (strategy.has_value() != other.has_value())
+  {
+    throw mcrl2::runtime_error("cannot combine a computed strategy with one that was not computed");
+  }
+  if (strategy && other)
+  {
+    strategy->add(*other);
+  }
+}
+
+/// \brief Allows the vertices in S to move to the successors in T, if strategies are computed.
+inline void
+add_moves(std::optional<symbolic_strategy>& strategy, const sylvan::ldds::ldd& S, const sylvan::ldds::ldd& T)
+{
+  if (strategy)
+  {
+    strategy->add(S, T);
+  }
+}
+
 /// \brief The allowed successors of one vertex X under a strategy. Refers to the symbolic_strategy_lookup that
 ///        created it, and is valid as long as that lookup exists.
 class strategy_successors
