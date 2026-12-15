@@ -435,11 +435,11 @@ class symbolic_parity_game
       return S ? "  " + name + " = " + print_strategy(*S) + "\n" : "";
     }
 
-    /// \returns An empty strategy if strategies are computed, and std::nullopt otherwise.
-    std::optional<symbolic_strategy> empty_strategy() const
+    /// \returns An empty strategy if compute_strategy holds, and std::nullopt otherwise.
+    std::optional<symbolic_strategy> empty_strategy(bool compute_strategy) const
     {
-      return m_compute_strategy ? std::optional<symbolic_strategy>(symbolic_strategy(m_strategy_representation))
-                                : std::nullopt;
+      return compute_strategy ? std::optional<symbolic_strategy>(symbolic_strategy(m_strategy_representation))
+                              : std::nullopt;
     }
 
     bool compute_strategy() const
@@ -471,6 +471,28 @@ class symbolic_parity_game
       const ldd& I = sylvan::ldds::empty_set(),
       const ldd& T = sylvan::ldds::empty_set()) const
     {
+      return safe_attractor_impl(U, alpha, V, Vplayer, I, T, m_compute_strategy);
+    }
+
+    /// \brief The attractor set of safe_attractor, without computing a strategy.
+    ldd safe_attractor_set(const ldd& U,
+      std::size_t alpha,
+      const ldd& V,
+      const std::array<const ldd, 2>& Vplayer,
+      const ldd& I = sylvan::ldds::empty_set()) const
+    {
+      return safe_attractor_impl(U, alpha, V, Vplayer, I, sylvan::ldds::empty_set(), false).first;
+    }
+
+  private:
+    std::pair<ldd, std::optional<symbolic_strategy>> safe_attractor_impl(const ldd& U,
+      std::size_t alpha,
+      const ldd& V,
+      const std::array<const ldd, 2>& Vplayer,
+      const ldd& I,
+      const ldd& T,
+      bool compute_strategy) const
+    {
       stopwatch attractor_watch;
       mCRL2log(log::log_level_t::debug) << "safe_attractor: start attractor set computation\n";
       mCRL2log(log::log_level_t::trace) << "  player = " << alpha << "\n"
@@ -484,7 +506,7 @@ class symbolic_parity_game
       ldd Z = U;
       ldd todo = U;
       ldd Zoutside = minus(V, Z);
-      std::optional<symbolic_strategy> strategy = empty_strategy();
+      std::optional<symbolic_strategy> strategy = empty_strategy(compute_strategy);
 
       while (todo != empty_set())
       {
@@ -503,7 +525,7 @@ class symbolic_parity_game
         stopwatch iter_start;
 
         const auto& [pred, pred_strategy]
-          = safe_control_predecessors_impl(alpha, todo, Zoutside, Zoutside, V, Vplayer, I, m_compute_strategy);
+          = safe_control_predecessors_impl(alpha, todo, Zoutside, Zoutside, V, Vplayer, I, compute_strategy);
         mCRL2log(log::log_level_t::trace) << "safe_attractor: computed safe_control_predecessors\n"
                                           << "  pred = " << print_nodes(pred) << "\n"
                                           << print_strategy("pred_strategy", pred_strategy);
@@ -531,6 +553,7 @@ class symbolic_parity_game
       return std::make_pair(Z, strategy);
     }
 
+  public:
     /// \brief Compute the monotone attractor set for U assuming that sinks(V) = emptyset.
     /// \param alpha the current player.
     /// \param c priority.
@@ -704,7 +727,7 @@ class symbolic_parity_game
         // The strategies of detect_fatal_attractors and of a partial solution can be missing.
         if (!strategy[alpha].has_value())
         {
-          strategy[alpha] = empty_strategy();
+          strategy[alpha] = empty_strategy(m_compute_strategy);
         }
         add_strategy(strategy[alpha], attr_strategy[alpha]);
       }
@@ -727,7 +750,7 @@ class symbolic_parity_game
       // Compute the safe sets from the resulting subgraph.
       std::array<const ldd, 2> Vplayer = players(V);
       ldd S = sinks(I, V);
-      return minus(V, safe_attractor(union_(intersect(I, Vplayer[1-alpha]), S), 1-alpha, V, Vplayer).first);
+      return minus(V, safe_attractor_set(union_(intersect(I, Vplayer[1 - alpha]), S), 1 - alpha, V, Vplayer));
     }
 
     /// \brief Returns the mapping from priorities (ranks) to vertex sets.
@@ -777,6 +800,7 @@ class symbolic_parity_game
     }
 
     /// Returns a symbolic parity game where the strategy has been applied for vertices belonging to player alpha.
+    /// The game computes no strategies.
     symbolic_parity_game apply_strategy(bool alpha, const ldd& strategy) const
     {
       std::vector<symbolic::summand_group> summand_groups;
@@ -852,6 +876,7 @@ class symbolic_parity_game
         prio[p] = vertices;
       }
 
+      // The result is only solved for its winning sets, so it computes no strategies.
       symbolic_parity_game result(summand_groups,
         m_data_index,
         m_all_nodes,
@@ -859,7 +884,7 @@ class symbolic_parity_game
         prio,
         m_no_relprod,
         m_chaining,
-        m_compute_strategy,
+        false,
         m_strategy_representation);
       return result;
     }
@@ -886,7 +911,7 @@ private:
       using namespace sylvan::ldds;
 
       ldd P(empty_set());
-      std::optional<symbolic_strategy> strategy = compute_strategy ? empty_strategy() : std::nullopt;
+      std::optional<symbolic_strategy> strategy = empty_strategy(compute_strategy);
 
       ldd todo = V;
       for (int i = static_cast<int>(m_summand_groups.size()) - 1; i >= 0; --i)
@@ -934,7 +959,7 @@ private:
         << "  I = " << print_nodes(I) << "\n";
         
       ldd P(empty_set());
-      std::optional<symbolic_strategy> strategy = compute_strategy ? empty_strategy() : std::nullopt;
+      std::optional<symbolic_strategy> strategy = empty_strategy(compute_strategy);
       if(m_chaining)
       {
         std::tie(P, strategy)

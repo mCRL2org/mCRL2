@@ -115,7 +115,7 @@ class symbolic_pbessolve_algorithm
           solution.strategy[alpha] = A_strategy;
           add_strategy(solution.strategy[alpha], solution_V_minus_A.strategy[alpha]);
           add_moves(solution.strategy[alpha], intersect(U, Vplayer[alpha]), V);
-          solution.strategy[1 - alpha] = m_G.empty_strategy();
+          solution.strategy[1 - alpha] = m_G.empty_strategy(true);
         }
         assert(union_(solution.winning[0], solution.winning[1]) == V);
       }
@@ -489,11 +489,11 @@ class symbolic_pbessolve_algorithm
           {
             if (safe_variant)
             {
-              winning[alpha] = union_(winning[alpha], m_G.safe_attractor(Z, alpha, Vtotal, Vplayer, I).first);
+              winning[alpha] = union_(winning[alpha], m_G.safe_attractor_set(Z, alpha, Vtotal, Vplayer, I));
             }
             else
             {
-              winning[alpha] = union_(winning[alpha], m_G.safe_attractor(Z, alpha, Vsafe[alpha], Vplayer).first);
+              winning[alpha] = union_(winning[alpha], m_G.safe_attractor_set(Z, alpha, Vsafe[alpha], Vplayer));
             }
             mCRL2log(log::log_level_t::debug) << "found " << std::setw(12) << satcount(Z) << " states in fatal attractors for priority " << c << "\n";
             break;
@@ -554,7 +554,7 @@ class symbolic_pbessolve_algorithm
       auto [result, solution_prime] = check.solve(initial_vertex,
         V,
         new_Vsinks,
-        symbolic_solution_t(m_G.compute_strategy(), m_G.representation()),
+        symbolic_solution_t(new_G.compute_strategy(), new_G.representation()),
         false);
 
       if (includes(union_(solution.winning[0], solution.winning[1]), V))
