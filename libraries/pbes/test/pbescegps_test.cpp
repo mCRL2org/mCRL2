@@ -175,6 +175,29 @@ BOOST_AUTO_TEST_CASE(test_cache_hit_is_reported)
   BOOST_CHECK_EQUAL(first_graph.extent(), second_graph.extent());
 }
 
+// --no-constelm must skip the constelm pass in the approximations, so a
+// parameter that constelm would eliminate is still present afterwards.
+BOOST_AUTO_TEST_CASE(test_no_constelm_keeps_parameters)
+{
+  pbes p = txt2pbes("pbes nu X(m: Nat, n: Nat) = val(n < 5) && X(m, 0); init X(0, 0);");
+  pbescegps_options opts = default_options();
+  pbescegps_iterator iterator;
+  iterator.initialize(p, opts);
+
+  abstract_param_state state;
+  state.add_abstracted_variable(p, core::identifier_string("X"), first_parameter(p, "X"));
+
+  const core::identifier_string equation_name("X");
+  const pbes with_constelm = iterator.apply_abstraction_to_pbes(p, state, false, opts);
+  BOOST_CHECK(iterator.compute_remaining_parameters(with_constelm).at(equation_name).empty());
+
+  opts.no_constelm = true;
+  const pbes without_constelm = iterator.apply_abstraction_to_pbes(p, state, false, opts);
+  const auto without_constelm_parameters = iterator.compute_remaining_parameters(without_constelm);
+  BOOST_REQUIRE_EQUAL(without_constelm_parameters.at(equation_name).size(), 1u);
+  BOOST_CHECK_EQUAL(std::string(without_constelm_parameters.at(equation_name).front().name()), "n");
+}
+
 // A run that starts with nothing to abstract solves the original PBES; that
 // solve has to be timed too, otherwise the most expensive part of the run is
 // invisible.

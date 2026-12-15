@@ -115,6 +115,7 @@ struct pbescegps_options
   bool solve_symbolic = false;
   bool solve_symbolic_lazy = false; // solve and refine in-process, lazily querying the symbolic game
   bool stategraph = false;
+  bool no_constelm = false; // if true, skip constelm in the approximations (debugging only); parelm is still applied
   var_choice_strategy var_choice = var_choice_strategy::lhs;
   std::string solve_symbolic_args = ""; // arguments for the symbolic solver
   std::size_t number_of_threads = 1;
