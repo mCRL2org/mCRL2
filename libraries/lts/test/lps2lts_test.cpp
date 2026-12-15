@@ -1071,6 +1071,29 @@ BOOST_AUTO_TEST_CASE(test_detect_multiaction_rewritten)
   BOOST_CHECK(detect_actions<false>(text, {}, {"r(2 / 2)"}) == std::vector<std::string>({"r(1)"}));
 }
 
+// The data of a multi-action can contain sorts that do not occur in the specification.
+BOOST_AUTO_TEST_CASE(test_detect_multiaction_with_sort_not_in_specification)
+{
+  const lps::specification lpsspec
+    = lps::parse_linear_process_specification("act a: Nat;\n"
+                                              "proc P(n: Nat) = (n == 0) -> a(2) . P(1);\n"
+                                              "init P(0);\n");
+  for (bool remove_unused_rewrite_rules: {false, true})
+  {
+    lps::explorer_options options;
+    options.search_strategy = lps::exploration_strategy::es_breadth;
+    options.remove_unused_rewrite_rules = remove_unused_rewrite_rules;
+    options.rewrite_actions = true;
+    options.multiactions_to_detect.insert(
+      lps::parse_multi_action("a(#[true, false])", lpsspec.action_labels(), lpsspec.data()));
+
+    detected_actions_recorder recorder;
+    explore<false>(lpsspec, options);
+    BOOST_CHECK_MESSAGE(recorder.actions == std::vector<std::string>({"a(2)"}),
+      "remove_unused_rewrite_rules = " << remove_unused_rewrite_rules);
+  }
+}
+
 // Only the multi-action as a whole matches, regardless of the order of its actions.
 BOOST_AUTO_TEST_CASE(test_detect_multiaction_with_several_actions)
 {
