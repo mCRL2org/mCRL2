@@ -65,7 +65,7 @@ struct symbolic_reachability_options: public symbolic::symbolic_reachability_opt
   bool naive_counter_example_instantiation = false;
   bool determinize_strategy = true; // keep a single strategy successor per vertex of the winner
                                     // during the second (evidence) instantiation
-  strategy_representation strategy_repr = strategy_representation::relation; // how strategies are stored
+  strategy_representation strategy_repr = strategy_representation::layers; // how strategies are stored
   std::size_t solve_strategy = 0;
   std::size_t split_conditions = 0;
   std::string srf;

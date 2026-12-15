@@ -192,9 +192,9 @@ Strategy representations
 The class :mcrl2:`symbolic_strategy` stores a strategy in one of two ways (option
 ``--strategy-representation`` of ``pbessolvesymbolic``):
 
-* ``relation`` (default): the union of the products :math:`S_i \times T_i` as one set of (vertex,
-  successor) pairs. For large games this set is expensive to compute.
-* ``layers``: the list of layers :math:`(S_i, T_i)`. Nothing is merged; the moves of a
+* ``relation``: the union of the products :math:`S_i \times T_i` as one set of (vertex, successor)
+  pairs. For large games this set is expensive to compute. It is kept for testing.
+* ``layers`` (default): the list of layers :math:`(S_i, T_i)`. Nothing is merged; the moves of a
   vertex are determined only when they are needed. The :math:`S_i` must be pairwise disjoint. Then
   for a vertex :math:`x \in S_i` the allowed moves are :math:`T_i \cap E(x)`, exactly as in the
   relation.

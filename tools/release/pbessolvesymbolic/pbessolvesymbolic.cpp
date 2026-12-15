@@ -546,10 +546,10 @@ protected:
     desc.add_option("strategy-representation",
       utilities::make_enum_argument<strategy_representation>("REPR")
         .add_value_desc(strategy_representation::relation,
-          "a relation of (vertex, successor) pairs, the union of the products of the layers",
-          true)
+          "a relation of (vertex, successor) pairs, the union of the products of the layers; for testing")
         .add_value_desc(strategy_representation::layers,
-          "a list of layers (S, T) with disjoint sets S: a vertex in S may move to a successor in T"),
+          "a list of layers (S, T) with disjoint sets S: a vertex in S may move to a successor in T",
+          true),
       "Represent the strategies that are computed for counter examples, evidence and --check-strategy as REPR. "
       "With layers, --check-strategy checks that the sets S are disjoint and converts the strategy into a "
       "relation.");

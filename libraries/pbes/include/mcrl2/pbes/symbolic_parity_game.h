@@ -295,7 +295,7 @@ class symbolic_parity_game
     bool m_no_relprod = false;
     bool m_chaining = false;
     bool m_compute_strategy = false;
-    strategy_representation m_strategy_representation = strategy_representation::relation;
+    strategy_representation m_strategy_representation = strategy_representation::layers;
     bool m_parallel_groups = lace_workers() > 1; // apply the relations of the summand groups in parallel (not with chaining)
 
     const std::vector<symbolic::data_expression_index>& m_data_index; // for debugging only

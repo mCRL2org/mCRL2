@@ -139,12 +139,12 @@ _pbessolvesymbolic_evidence_cases = {
     'pbessolvesymbolic-evidence-s7'             : ([_abp, abspath('pbessolvesymbolic/alternating.mcf')], ['-s7']),
     }
 
-# Every case is also run with the layered strategy representation.
+# Every case is also run with the relation representation of the strategies, for comparison with the default.
 pbessolvesymbolic_evidence_tests = {}
 for _name, (_inputfiles, _options) in _pbessolvesymbolic_evidence_cases.items():
     pbessolvesymbolic_evidence_tests[_name] = pbessolvesymbolic_evidence_test(_inputfiles, _options)
-    pbessolvesymbolic_evidence_tests[_name + '-layers'] = \
-        pbessolvesymbolic_evidence_test(_inputfiles, (_options or []) + ['--strategy-representation=layers'])
+    pbessolvesymbolic_evidence_tests[_name + '-relation'] = \
+        pbessolvesymbolic_evidence_test(_inputfiles, (_options or []) + ['--strategy-representation=relation'])
 
 if os.name != 'nt':
     regression_tests['ticket-1892'] = lambda name, settings: YmlTest(name, ymlfile('ticket_1892'), [abspath('tickets/1892/1.mcrl2'), abspath('tickets/1892/2.mcf')], settings)
