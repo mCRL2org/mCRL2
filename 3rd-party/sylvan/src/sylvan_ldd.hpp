@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -64,10 +65,12 @@ namespace sylvan::ldds
 namespace detail
 {
 
-typedef struct mddnode
+struct mddnode
 {
   uint64_t a, b;
-} * mddnode_t; // 16 bytes
+}; // 16 bytes
+
+using mddnode_t = mddnode*;
 
 inline
 mddnode_t LDD_GETNODE(MDD x)
@@ -78,7 +81,10 @@ mddnode_t LDD_GETNODE(MDD x)
 inline
 std::uint32_t mddnode_getvalue(mddnode_t n)
 {
-  return *(uint32_t*)((uint8_t*)n+6);
+  // The value is at byte offset 6, which is not aligned for a uint32_t.
+  std::uint32_t value;
+  std::memcpy(&value, reinterpret_cast<const std::uint8_t*>(n) + 6, sizeof(value));
+  return value;
 };
 
 inline
