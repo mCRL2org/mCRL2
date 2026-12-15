@@ -1110,7 +1110,7 @@ class explorer: public abortable
       return generate_transitions(d0, m_global_sigma, m_global_rewr, m_global_enumerator, m_global_id_generator);
     }
 
-    /// \brief Generates outgoing transitions for a given state.
+    /// \brief Generates outgoing transitions for a given state. In a timed specification, the state is at time 0.
     std::vector<std::pair<lps::multi_action, state>> generate_transitions(
               const data::data_expression_list& init,
               data::mutable_indexed_substitution<>& sigma,
@@ -1118,6 +1118,12 @@ class explorer: public abortable
     {
       state d0;
       compute_state(d0,init,sigma,rewr);
+      if constexpr (Timed)
+      {
+        state d0_at_0;
+        make_timed_state(d0_at_0, d0, data::sort_real::real_zero());
+        return generate_transitions(d0_at_0);
+      }
       return generate_transitions(d0);
     }
 

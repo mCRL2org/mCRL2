@@ -1117,6 +1117,22 @@ BOOST_AUTO_TEST_CASE(test_detect_multiaction_timed)
   BOOST_CHECK(detect_actions<true>(detect_actions_timed_spec, {}, {"a(1)"}) == std::vector<std::string>({"a(1) @ 2"}));
 }
 
+// The successors of a timed state given by its parameter values start at time 0.
+BOOST_AUTO_TEST_CASE(test_generate_transitions_timed_from_parameter_values)
+{
+  const lps::specification lpsspec = lps::parse_linear_process_specification(std::string(detect_actions_timed_spec));
+  lps::explorer_options options;
+  data::rewriter rewr = lps::construct_rewriter(lpsspec, options.rewrite_strategy, options.remove_unused_rewrite_rules);
+  lps::explorer<false, true, lps::specification> explorer(lpsspec, options, rewr);
+  data::mutable_indexed_substitution<> sigma;
+  const std::vector<std::pair<lps::multi_action, lps::state>> transitions
+    = explorer.generate_transitions(lpsspec.initial_process().expressions(), sigma, rewr);
+  BOOST_REQUIRE_EQUAL(transitions.size(), 1u);
+  BOOST_CHECK_EQUAL(lps::pp(transitions[0].first), "a(0) @ 1");
+  BOOST_CHECK_EQUAL(transitions[0].second.size(), 2u);
+  BOOST_CHECK_EQUAL(transitions[0].second[1], data::sort_real::real_one());
+}
+
 // Checks that detecting the multi-action in the LPS text saves one trace, with the expected actions.
 template<bool Timed>
 void check_multiaction_trace(std::string_view text,
