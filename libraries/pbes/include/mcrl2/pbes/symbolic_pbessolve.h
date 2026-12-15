@@ -73,20 +73,18 @@ class symbolic_pbessolve_algorithm
   private:
     const symbolic_parity_game& m_G;
     bool m_check_strategy = false;
-    bool m_compute_strategy = false;
 
   public:
-    symbolic_pbessolve_algorithm(const symbolic_parity_game& G, bool check_strategy = false, bool compute_strategy = false) :
-      m_G(G),
-      m_check_strategy(check_strategy),
-      m_compute_strategy(compute_strategy)
+    symbolic_pbessolve_algorithm(const symbolic_parity_game& G, bool check_strategy = false)
+      : m_G(G),
+        m_check_strategy(check_strategy)
     {}
 
     symbolic_solution_t zielonka(const ldd& V)
     {
       using namespace sylvan::ldds;
 
-      symbolic_solution_t solution(m_compute_strategy, m_G.representation());
+      symbolic_solution_t solution(m_G.compute_strategy(), m_G.representation());
 
       if (V == empty_set())
       {
@@ -111,8 +109,8 @@ class symbolic_pbessolve_algorithm
       {
         solution.winning[alpha] = union_(A, solution_V_minus_A.winning[alpha]);
         solution.winning[1 - alpha] = empty_set();
-        
-        if (m_compute_strategy) 
+
+        if (m_G.compute_strategy()) // also avoids computing intersect(U, Vplayer[alpha])
         {
           solution.strategy[alpha] = A_strategy;
           add_strategy(solution.strategy[alpha], solution_V_minus_A.strategy[alpha]);
@@ -127,11 +125,8 @@ class symbolic_pbessolve_algorithm
         mCRL2log(log::log_level_t::trace) << "B = attractor(" << m_G.print_nodes(solution_V_minus_A.winning[1 - alpha]) << ", " << m_G.print_nodes(V) << ") = " << m_G.print_nodes(B) << std::endl;
         solution = zielonka(minus(V, B));
         solution.winning[1 - alpha] = union_(solution.winning[1 - alpha], B);
-        if (m_compute_strategy) 
-        {
-          add_strategy(solution.strategy[1 - alpha], solution_V_minus_A.strategy[1 - alpha]);
-          add_strategy(solution.strategy[1 - alpha], B_strategy);
-        }
+        add_strategy(solution.strategy[1 - alpha], solution_V_minus_A.strategy[1 - alpha]);
+        add_strategy(solution.strategy[1 - alpha], B_strategy);
         assert(union_(solution.winning[0], solution.winning[1]) == V);
       }
 
@@ -172,11 +167,8 @@ class symbolic_pbessolve_algorithm
         // Ensure that previously solved sets are included.
         solution.winning[0] = union_(zielonka_solution.winning[0], solution.winning[0]);
         solution.winning[1] = union_(zielonka_solution.winning[1], solution.winning[1]);
-        if (m_compute_strategy) 
-        {
-          add_strategy(solution.strategy[0], zielonka_solution.strategy[0]);
-          add_strategy(solution.strategy[1], zielonka_solution.strategy[1]);
-        }
+        add_strategy(solution.strategy[0], zielonka_solution.strategy[0]);
+        add_strategy(solution.strategy[1], zielonka_solution.strategy[1]);
       }
 
       mCRL2log(log::log_level_t::verbose) << "finished solving (time = " << std::setprecision(2) << std::fixed << timer.seconds() << "s)\n";
@@ -220,12 +212,7 @@ class symbolic_pbessolve_algorithm
       // Solve with zielonka twice for the safe sets.
       symbolic_solution_t zielonka_solution_0 = zielonka(m_G.compute_safe_vertices(0, Vtotal, I));
       zielonka_solution_0.winning[0] = union_(zielonka_solution_0.winning[0], solution.winning[0]);
-      if (m_compute_strategy)
-      {
-        add_strategy(zielonka_solution_0.strategy[0], solution.strategy[0]);
-      } else {
-          assert(!zielonka_solution_0.strategy[0].has_value() && !zielonka_solution_0.strategy[1].has_value());
-      }
+      add_strategy(zielonka_solution_0.strategy[0], solution.strategy[0]);
 
       if (includes(zielonka_solution_0.winning[0], initial_vertex))
       {
@@ -236,12 +223,7 @@ class symbolic_pbessolve_algorithm
 
       symbolic_solution_t zielonka_solution_1 = zielonka(m_G.compute_safe_vertices(1, Vtotal, I));
       zielonka_solution_1.winning[1] = union_(zielonka_solution_1.winning[1], solution.winning[1]);
-      if (m_compute_strategy)
-      {
-        add_strategy(zielonka_solution_1.strategy[1], solution.strategy[1]);
-      } else {
-          assert(!zielonka_solution_1.strategy[0].has_value() && !zielonka_solution_0.strategy[1].has_value());
-      }
+      add_strategy(zielonka_solution_1.strategy[1], solution.strategy[1]);
 
       zielonka_solution_1.winning[0] = zielonka_solution_0.winning[0];
       zielonka_solution_1.strategy[0] = zielonka_solution_0.strategy[0];
@@ -327,12 +309,7 @@ class symbolic_pbessolve_algorithm
         mCRL2log(log::log_level_t::trace) << "detect_solitair_cycles: states in cycles:\n"
         << "U = " << m_G.print_nodes(U) << "\n";
 
-        if (m_compute_strategy)
-        {
-          add_moves(solution.strategy[alpha], U, U);
-        } else {
-            assert(!solution.strategy[alpha].has_value());
-        }
+        add_moves(solution.strategy[alpha], U, U);
 
         if (solution.strategy[alpha].has_value())
         {
@@ -347,23 +324,13 @@ class symbolic_pbessolve_algorithm
         {
           std::pair<ldd, std::optional<symbolic_strategy>> attr = m_G.safe_attractor(U, alpha, Vtotal, Vplayer, I);
           solution.winning[alpha] = union_(solution.winning[alpha], attr.first);
-          if(m_compute_strategy)
-          {
-            add_strategy(solution.strategy[alpha], attr.second);
-          } else {
-              assert(!attr.second.has_value());
-          }
+          add_strategy(solution.strategy[alpha], attr.second);
         }
         else
         {
           std::pair<ldd, std::optional<symbolic_strategy>> attr = m_G.safe_attractor(U, alpha, Vsafe[alpha], Vplayer);
           solution.winning[alpha] = union_(solution.winning[alpha], attr.first);
-          if(m_compute_strategy)
-          {
-            add_strategy(solution.strategy[alpha], attr.second);
-          } else {
-              assert(!attr.second.has_value());
-          }
+          add_strategy(solution.strategy[alpha], attr.second);
         }
         mCRL2log(log::log_level_t::trace)
           << "detect_solitair_cycles: extended winning sets and strategy for player " << alpha << " to \n"
@@ -450,34 +417,19 @@ class symbolic_pbessolve_algorithm
         mCRL2log(log::log_level_t::debug) << "found " << std::setw(12) << satcount(U) << " states in cycles for player " << alpha << "\n";
 
         // Overapproximate strategy for the forced winning cycles
-        if (m_compute_strategy) 
-        {
-          add_moves(solution.strategy[alpha], U, U);
-        } else {
-            assert(!solution.strategy[alpha].has_value());
-        }
+        add_moves(solution.strategy[alpha], U, U);
 
         if (safe_variant)
         {
           std::pair<ldd, std::optional<symbolic_strategy>> attr = m_G.safe_attractor(U, alpha, Vtotal, Vplayer, I);
           solution.winning[alpha] = union_(solution.winning[alpha], attr.first);
-          if (m_compute_strategy) 
-          {
-            add_strategy(solution.strategy[alpha], attr.second);
-          } else {
-              assert(!attr.second.has_value());
-          }
+          add_strategy(solution.strategy[alpha], attr.second);
         }
         else
         {
           std::pair<ldd, std::optional<symbolic_strategy>> attr = m_G.safe_attractor(U, alpha, Vsafe[alpha], Vplayer);
           solution.winning[alpha] = union_(solution.winning[alpha], attr.first);
-          if (m_compute_strategy) 
-          {
-            add_strategy(solution.strategy[alpha], attr.second);
-          } else {
-              assert(!attr.second.has_value());
-          }
+          add_strategy(solution.strategy[alpha], attr.second);
         }
       }
 
@@ -597,12 +549,12 @@ class symbolic_pbessolve_algorithm
       // there may be new sinks due to vertices whose strategy is not defined.
       ldd new_Vsinks = compute_deadlocks(V, new_G);
 
-      symbolic_pbessolve_algorithm check(new_G, false, m_compute_strategy);
+      symbolic_pbessolve_algorithm check(new_G, false);
 
       auto [result, solution_prime] = check.solve(initial_vertex,
         V,
         new_Vsinks,
-        symbolic_solution_t(m_compute_strategy, m_G.representation()),
+        symbolic_solution_t(m_G.compute_strategy(), m_G.representation()),
         false);
 
       if (includes(union_(solution.winning[0], solution.winning[1]), V))

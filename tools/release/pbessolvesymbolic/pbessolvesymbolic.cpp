@@ -874,7 +874,7 @@ void solve(pbes_system::pbes pbesspec,
             options_.compute_strategy,
             options_.strategy_repr);
           G.print_information();
-          pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy, options_.compute_strategy);
+          pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy);
 
           mCRL2log(log::log_level_t::debug) << pbes_system::detail::print_pbes_info(reach.pbes()) << std::endl;
           timer.start("solving");
@@ -923,7 +923,7 @@ void solve(pbes_system::pbes pbesspec,
         options_.compute_strategy,
         options_.strategy_repr);
       G.print_information();
-      pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy, options_.compute_strategy);
+      pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy);
 
       timer.start("first-solving");
       // Solve the remainder of the partially solved game.

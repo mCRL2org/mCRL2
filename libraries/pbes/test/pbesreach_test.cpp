@@ -114,7 +114,7 @@ static std::pair<bool, double> solve(const pbes_system::pbes& p, const pbes_syst
     options.chaining,
     options.compute_strategy,
     options.strategy_repr);
-  pbes_system::symbolic_pbessolve_algorithm solver(G, options.check_strategy, options.compute_strategy);
+  pbes_system::symbolic_pbessolve_algorithm solver(G, options.check_strategy);
   auto [result, solution] = solver.solve(reach.initial_state(), reach.V(), reach.deadlocks(), reach.partial_solution());
   return {result, sylvan::ldds::satcount(reach.V())};
 }
@@ -214,7 +214,7 @@ static std::pair<bool, std::array<decoded_strategy, 2>> solve_with_strategy(cons
     options.chaining,
     true,
     options.strategy_repr);
-  pbes_system::symbolic_pbessolve_algorithm solver(G, options.check_strategy, true);
+  pbes_system::symbolic_pbessolve_algorithm solver(G, options.check_strategy);
   pbes_system::symbolic_solution_t solution(true, options.strategy_repr);
   if (reach.I() == empty_set())
   {

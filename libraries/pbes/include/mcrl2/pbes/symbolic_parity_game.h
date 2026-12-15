@@ -442,6 +442,11 @@ class symbolic_parity_game
                                 : std::nullopt;
     }
 
+    bool compute_strategy() const
+    {
+      return m_compute_strategy;
+    }
+
     strategy_representation representation() const
     {
       return m_strategy_representation;
@@ -504,10 +509,7 @@ class symbolic_parity_game
                                           << print_strategy("pred_strategy", pred_strategy);
 
         todo = minus(pred, Z);
-        if (m_compute_strategy)
-        {
-          add_strategy(strategy, pred_strategy);
-        }
+        add_strategy(strategy, pred_strategy);
         Z = union_(Z, todo);
         Zoutside = minus(Zoutside, todo);
 
@@ -697,16 +699,14 @@ class symbolic_parity_game
                                         << print_strategy("S[1]", attr_strategy[1]);
 
       // Update strategy with attractor strategy. Note this is done in-place
-      if (m_compute_strategy) 
+      for (std::size_t alpha = 0; alpha < 2; ++alpha)
       {
-        for (std::size_t alpha: {0, 1})
+        // The strategies of detect_fatal_attractors and of a partial solution can be missing.
+        if (!strategy[alpha].has_value())
         {
-          if (!strategy[alpha].has_value())
-          {
-            strategy[alpha] = empty_strategy();
-          }
-          add_strategy(strategy[alpha], attr_strategy[alpha]);
+          strategy[alpha] = empty_strategy();
         }
+        add_strategy(strategy[alpha], attr_strategy[alpha]);
       }
 
       mCRL2log(log::log_level_t::trace) << "compute_total_graph: combined strategies are:\n"

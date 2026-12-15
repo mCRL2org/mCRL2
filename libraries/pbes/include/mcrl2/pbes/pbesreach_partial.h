@@ -51,7 +51,7 @@ public:
         m_options.compute_strategy,
         m_options.strategy_repr);
       G.print_information();
-      symbolic_pbessolve_algorithm solver(G, false, m_options.compute_strategy);
+      symbolic_pbessolve_algorithm solver(G, false);
 
       if (m_options.solve_strategy == 1)
       {
