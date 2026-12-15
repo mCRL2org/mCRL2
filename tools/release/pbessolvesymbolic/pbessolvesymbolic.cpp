@@ -765,6 +765,68 @@ public:
   }
 };
 
+/// The parity game of the vertices V that reach has seen.
+template<typename PbesReachAlgorithm>
+pbes_system::symbolic_parity_game
+seen_game(PbesReachAlgorithm& reach, const sylvan::ldds::ldd& V, const symbolic_reachability_options& options)
+{
+  return pbes_system::symbolic_parity_game(reach.pbes(),
+    reach.summand_groups(),
+    reach.data_index(),
+    reach.propvar_level(),
+    V,
+    options.no_relprod,
+    options.chaining,
+    options.compute_strategy,
+    options.strategy_repr);
+}
+
+/// Solves the parity game G of the vertices V that reach has seen. When exploration was incomplete, only the explored
+/// part is solved and the initial vertex may remain undecided.
+/// \returns Whether player 0 wins the initial vertex, if decided, and the solution.
+template<typename PbesReachAlgorithm>
+std::pair<std::optional<bool>, symbolic_solution_t> solve_seen_game(PbesReachAlgorithm& reach,
+  pbes_system::symbolic_parity_game& G,
+  const sylvan::ldds::ldd& V,
+  const symbolic_reachability_options& options,
+  mcrl2::utilities::execution_timer& timer,
+  const std::string& timer_label)
+{
+  using namespace sylvan::ldds;
+
+  G.print_information();
+  pbes_system::symbolic_pbessolve_algorithm solver(G, options.check_strategy);
+
+  timer.start(timer_label);
+  std::optional<bool> result;
+  symbolic_solution_t solution(options.compute_strategy, options.strategy_repr);
+  if (reach.I() == empty_set())
+  {
+    std::tie(result, solution) = solver.solve(reach.initial_state(), V, reach.deadlocks(), reach.partial_solution());
+  }
+  else
+  {
+    solution = solver.partial_solve(reach.initial_state(), V, reach.I(), reach.deadlocks(), reach.partial_solution());
+    if (includes(solution.winning[0], reach.initial_state()))
+    {
+      result = true;
+    }
+    else if (includes(solution.winning[1], reach.initial_state()))
+    {
+      result = false;
+    }
+  }
+  timer.finish(timer_label);
+  return {result, solution};
+}
+
+inline void print_undecided()
+{
+  std::cout << "Exploration was limited to max-iterations, and the partially explored parity game does not "
+               "contain enough information to compute the solution."
+            << std::endl;
+}
+
 template<typename PbesReachAlgorithm, typename PbesInstAlgorithm>
 void solve(pbes_system::pbes pbesspec,
   symbolic_reachability_options& options_,
@@ -781,12 +843,15 @@ void solve(pbes_system::pbes pbesspec,
 
   // A structure graph requires the strategy and the second instantiation.
   const bool emit_structure_graph = !structure_graph_filename.empty();
-  if ((has_counter_example || emit_structure_graph) && (options_.solve_strategy == 5 || options_.solve_strategy == 6))
+  // Only evidence and a structure graph need the strategies and the second instantiation.
+  const bool second_instantiation
+    = (!lpsfile.empty() || !ltsfile.empty() || emit_structure_graph) && !options_.naive_counter_example_instantiation;
+  if (second_instantiation && (options_.solve_strategy == 5 || options_.solve_strategy == 6))
   {
     // TODO: Cannot use the partial solvers.
     mCRL2log(mcrl2::log::log_level_t::warning)
-      << "Warning: Cannot use partial solving using fatal attractor solving (solve strategies 5 and 6) when the PBES "
-         "has counter example information or a structure graph is requested, using solving strategy 0 instead."
+      << "Warning: Cannot use partial solving using fatal attractor solving (solve strategies 5 and 6) when evidence "
+         "or a structure graph is requested, using solving strategy 0 instead."
       << std::endl;
     options_.solve_strategy = 0;
   }
@@ -839,10 +904,10 @@ void solve(pbes_system::pbes pbesspec,
   }
   else
   {
-    // If you provide a file, but the PBES has no counter example information, then use the two pass instantiation. This
-    // will be useless, but at least the file will be written.
-    if ((!has_counter_example && lpsfile.empty() && ltsfile.empty() && !emit_structure_graph)
-        || options_.naive_counter_example_instantiation)
+    // Without evidence or a structure graph, solve directly: counter example information does not change the solution.
+    // With a file but without counter example information, the two pass instantiation is useless, but at least the file
+    // will be written.
+    if (!second_instantiation)
     {
       PbesReachAlgorithm reach(srf_pbes, options_);
       mCRL2log(log::log_level_t::debug) << pbes_system::detail::print_pbes_info(reach.pbes()) << std::endl;
@@ -850,9 +915,12 @@ void solve(pbes_system::pbes pbesspec,
       timer.start("instantiation");
       reach.run();
       timer.finish("instantiation");
+
+      // V contains the explored vertices reach.V() and the unexplored vertices reach.I().
+      ldd V = union_(reach.V(), reach.I());
       if (!options_.dot_file.empty())
       {
-        print_dot(options_.dot_file, reach.V());
+        print_dot(options_.dot_file, V);
       }
 
       if (reach.solution_found())
@@ -862,32 +930,16 @@ void solve(pbes_system::pbes pbesspec,
       }
       else
       {
-        if (options_.max_iterations == 0)
+        mCRL2log(log::log_level_t::debug) << pbes_system::detail::print_pbes_info(reach.pbes()) << std::endl;
+        pbes_system::symbolic_parity_game G = seen_game(reach, V, options_);
+        std::optional<bool> result = solve_seen_game(reach, G, V, options_, timer, "solving").first;
+        if (result)
         {
-          pbes_system::symbolic_parity_game G(reach.pbes(),
-            reach.summand_groups(),
-            reach.data_index(),
-            reach.propvar_level(),
-            reach.V(),
-            options_.no_relprod,
-            options_.chaining,
-            options_.compute_strategy,
-            options_.strategy_repr);
-          G.print_information();
-          pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy);
-
-          mCRL2log(log::log_level_t::debug) << pbes_system::detail::print_pbes_info(reach.pbes()) << std::endl;
-          timer.start("solving");
-          auto [result, solution]
-            = solver.solve(reach.initial_state(), reach.V(), reach.deadlocks(), reach.partial_solution());
-          timer.finish("solving");
-
-          std::cout << (result ? "true" : "false") << std::endl;
+          std::cout << (*result ? "true" : "false") << std::endl;
         }
         else
         {
-          // TODO: We could actually try to solve the incomplete parity game.
-          std::cout << "Skipped solving since exploration was limited to max-iterations" << std::endl;
+          print_undecided();
         }
       }
     }
@@ -903,9 +955,7 @@ void solve(pbes_system::pbes pbesspec,
       reach.run();
       timer.finish("first-instantiation");
 
-      // Instantiation may lead to a partially explored parity game;
-      // V represents all seen vertices, reach.V() are the explored, and reach.I() the unexplored
-      // vertices
+      // V contains the explored vertices reach.V() and the unexplored vertices reach.I().
       ldd V = union_(reach.V(), reach.I());
 
       if (!options_.dot_file.empty())
@@ -913,55 +963,18 @@ void solve(pbes_system::pbes pbesspec,
         print_dot(options_.dot_file, V);
       }
 
-      pbes_system::symbolic_parity_game G(reach.pbes(),
-        reach.summand_groups(),
-        reach.data_index(),
-        reach.propvar_level(),
-        V,
-        options_.no_relprod,
-        options_.chaining,
-        options_.compute_strategy,
-        options_.strategy_repr);
-      G.print_information();
-      pbes_system::symbolic_pbessolve_algorithm solver(G, options_.check_strategy);
+      pbes_system::symbolic_parity_game G = seen_game(reach, V, options_);
+      std::pair<std::optional<bool>, symbolic_solution_t> solved
+        = solve_seen_game(reach, G, V, options_, timer, "first-solving");
+      const symbolic_solution_t& solution = solved.second;
 
-      timer.start("first-solving");
-      // Solve the remainder of the partially solved game.
-      bool solution_found = false;
-      bool result;
-      symbolic_solution_t solution(true, options_.strategy_repr);
-      if (reach.I() == empty_set())
+      if (!solved.first)
       {
-        std::tie(result, solution)
-          = solver.solve(reach.initial_state(), V, reach.deadlocks(), reach.partial_solution());
-        solution_found = true;
+        print_undecided();
       }
       else
       {
-        solution
-          = solver.partial_solve(reach.initial_state(), V, reach.I(), reach.deadlocks(), reach.partial_solution());
-
-        if (includes(solution.winning[0], reach.initial_state()))
-        {
-          solution_found = true;
-          result = true;
-        }
-        else if (includes(solution.winning[1], reach.initial_state()))
-        {
-          solution_found = true;
-          result = false;
-        }
-      }
-      timer.finish("first-solving");
-
-      if (!solution_found)
-      {
-        std::cout << "Exploration was limited to max-iterations, and the partially explored parity game does not "
-                     "contain enough information to compute the solution."
-                  << std::endl;
-      }
-      else
-      {
+        const bool result = *solved.first;
         mCRL2log(log::log_level_t::verbose) << (result ? "true" : "false") << std::endl;
 
         // Based on the result remove the unnecessary equations related to counter example information.

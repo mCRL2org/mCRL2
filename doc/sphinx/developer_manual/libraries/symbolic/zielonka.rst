@@ -367,8 +367,8 @@ Limitations
 
 * The fatal attractor detection (``-s5``, ``-s6``,
   :mcrl2:`symbolic_pbessolve_algorithm::detect_fatal_attractors`) computes no strategies.
-  ``pbessolvesymbolic`` therefore solves with ``-s0`` instead when the PBES has counter example
-  information or a structure graph is requested. With only
+  ``pbessolvesymbolic`` therefore solves with ``-s0`` instead when evidence (``--file``) or a
+  structure graph is requested, unless the counter example instantiation is naive. With only
   ``--check-strategy`` it does not, so the check fails when fatal attractors won vertices of the
   winner and the final solve is needed.
 * ``--check-strategy`` restricts the moves of the winner per summand group, to the parameters that
