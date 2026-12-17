@@ -412,7 +412,7 @@ BOOST_AUTO_TEST_CASE(machine_number_open_normal_forms)
     {"p * 2", "p * 2"},
     {"p * 18446744073709551616", "p * 18446744073709551616"},
     {"succ(p)", "p + 1"},
-    {"pred(x)", "if(x == 0, -1, max(0,x - 1))"},
+    {"pred(x)", "if(x == 0, -1, max(0, x - 1))"},
     {"p - 1", "max(0, p - 1)"},
     {"x - y", "x - y"},
     {"max(p, x)", "max(p, x)"},
