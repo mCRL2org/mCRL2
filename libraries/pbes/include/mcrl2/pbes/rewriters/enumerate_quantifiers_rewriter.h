@@ -139,7 +139,7 @@ struct enumerate_quantifiers_builder: public simplify_data_rewriter_builder<Deri
                 [&](const enumerator_element& p)
                 {
                   pbes_system::make_optimized_or(result, result, p.expression());
-                  return is_false(result);
+                  return is_true(result);
                 },
                 is_false,
                 is_true
