@@ -210,7 +210,22 @@ eqn  @c0 = @most_significant_digit_nat(@zero_word);
                                                              @concat_digit_nat(@add_with_carry(p1,p2),
                                                                               @add_word(w1,w2)),
                                                              @concat_digit_nat(+(p1,p2),@add_word(w1,w2)));
-     +(n,p) = succ(+(n,pred(p)));
+% n + p is split on its arguments, as jitty tries a rule with only variables on the left before rewriting
+% arguments; w1 + (w2+1) is the digit @add_word(w1,w2) of Pos with carry @add_overflow_word(w1,w2).
+     +(@most_significant_digit_nat(w1),@most_significant_digit_pos(w2)) =
+           if(@add_overflow_word(w1,w2),
+              @concat_digit_pos(@most_significant_digit_pos(@zero_word),@add_word(w1,w2)),
+              @most_significant_digit_pos(@add_word(w1,w2)));
+     +(@concat_digit_nat(p1,w1),@most_significant_digit_pos(w2)) = if(@add_overflow_word(w1,w2),
+                                                                    @concat_digit_pos(@succ_pos(p1),@add_word(w1,w2)),
+                                                                    @concat_digit_pos(p1,@add_word(w1,w2)));
+     +(@most_significant_digit_nat(w1),@concat_digit_pos(p2,w2)) = if(@add_overflow_word(w1,w2),
+                                                                    @concat_digit_pos(@succ_pos(p2),@add_word(w1,w2)),
+                                                                    @concat_digit_pos(p2,@add_word(w1,w2)));
+     +(@concat_digit_nat(p1,w1),@concat_digit_pos(p2,w2)) = if(@add_overflow_word(w1,w2),
+                                                             @concat_digit_pos(@add_with_carry(p1,p2),@add_word(w1,w2)),
+                                                             @concat_digit_pos(+(p1,p2),@add_word(w1,w2)));
+     +(n1,succ(n2)) = succ(+(n1,n2));
      +(p,n) = +(n,p);
      +(@succ_nat(n1),n2) = @succ_nat(+(n1,n2));
      +(n1,@succ_nat(n2)) = @succ_nat(+(n1,n2));
@@ -238,7 +253,13 @@ eqn  @c0 = @most_significant_digit_nat(@zero_word);
                                                                     Nat2Pos(@concat_digit_nat(p2,w2))));
 
 % Truncated subtraction, through @monus_pos : Pos # Pos -> Nat.
-     @monus(n1,n2) = @monus_pos(succ(n1),succ(n2));
+% Jitty tries a rule with only variables on the left before rewriting arguments, so the cases are split on the
+% first argument to let two single words be subtracted directly.
+     @monus(@most_significant_digit_nat(w1),@most_significant_digit_nat(w2)) = @most_significant_digit_nat(@monus_word(w1,w2));
+     @monus(@most_significant_digit_nat(w1),@concat_digit_nat(p2,w2)) = @most_significant_digit_nat(@zero_word);
+     @monus(@most_significant_digit_nat(w1),@succ_nat(n2)) = @monus_pos(succ(@most_significant_digit_nat(w1)),succ(@succ_nat(n2)));
+     @monus(@concat_digit_nat(p1,w1),n2) = @monus_pos(succ(@concat_digit_nat(p1,w1)),succ(n2));
+     @monus(@succ_nat(n1),n2) = @monus_pos(succ(@succ_nat(n1)),succ(n2));
      @monus_pos(@most_significant_digit_pos(w1),@most_significant_digit_pos(w2)) =
            @most_significant_digit_nat(@monus_word(w1,w2));
      @monus_pos(@most_significant_digit_pos(w1),@concat_digit_pos(p2,w2)) = @most_significant_digit_nat(@zero_word);
@@ -345,15 +366,49 @@ eqn  @c0 = @most_significant_digit_nat(@zero_word);
                                   @exp_aux4p(@rightmost_bit(w1),*(p,p),n1,w1));
 
 % div and mod convert the divisor once with Pos2Nat. @div_nat and @mod_nat agree with x div 0 = 0 and x mod 0 = x.
-     div(n,p) = @div_nat(n,Pos2Nat(p));
-     mod(n,p) = @mod_nat(n,Pos2Nat(p));
+% div is split on its arguments like mod, so that a single word divided by a single-digit Pos is one code function.
+     div(@most_significant_digit_nat(w1),@most_significant_digit_pos(w2)) = @most_significant_digit_nat(@div_pos_word(w1,w2));
+     div(@most_significant_digit_nat(w1),@concat_digit_pos(p2,w2)) = @most_significant_digit_nat(@zero_word);
+     div(@most_significant_digit_nat(w1),@succ_pos(p)) = @div_nat(@most_significant_digit_nat(w1),Pos2Nat(@succ_pos(p)));
+% A two-word Nat with a single-digit high part w3+1 divided by a single-digit Pos w2+1 is computed directly; its
+% quotient is a single word if w3 < w2, otherwise @div_pos_doubleword_overflow is its high word minus 1.
+     div(@concat_digit_nat(@most_significant_digit_pos(w3),w1),@most_significant_digit_pos(w2)) =
+           if(@less(w3,w2),
+              @most_significant_digit_nat(@div_pos_doubleword(w3,w1,w2)),
+              @concat_digit_nat(@most_significant_digit_pos(@div_pos_doubleword_overflow(w3,w1,w2)),
+                                @div_pos_doubleword(w3,w1,w2)));
+     div(@concat_digit_nat(@concat_digit_pos(p1,w3),w1),@most_significant_digit_pos(w2)) =
+           @div_nat(@concat_digit_nat(@concat_digit_pos(p1,w3),w1),Pos2Nat(@most_significant_digit_pos(w2)));
+     div(@concat_digit_nat(@succ_pos(p1),w1),@most_significant_digit_pos(w2)) =
+           @div_nat(@concat_digit_nat(@succ_pos(p1),w1),Pos2Nat(@most_significant_digit_pos(w2)));
+     div(@concat_digit_nat(p1,w1),@concat_digit_pos(p2,w2)) =
+           @div_nat(@concat_digit_nat(p1,w1),Pos2Nat(@concat_digit_pos(p2,w2)));
+     div(@concat_digit_nat(p1,w1),@succ_pos(p2)) = @div_nat(@concat_digit_nat(p1,w1),Pos2Nat(@succ_pos(p2)));
+     div(@succ_nat(n),p) = @div_nat(@succ_nat(n),Pos2Nat(p));
+% mod is split on its arguments, so that a single word modulo a single-digit Pos is one code function.
+     mod(@most_significant_digit_nat(w1),@most_significant_digit_pos(w2)) = @most_significant_digit_nat(@mod_pos_word(w1,w2));
+     mod(@most_significant_digit_nat(w1),@concat_digit_pos(p2,w2)) = @most_significant_digit_nat(w1);
+     mod(@most_significant_digit_nat(w1),@succ_pos(p)) = @mod_nat(@most_significant_digit_nat(w1),Pos2Nat(@succ_pos(p)));
+     mod(@concat_digit_nat(@most_significant_digit_pos(w3),w1),@most_significant_digit_pos(w2)) =
+           @most_significant_digit_nat(@mod_pos_doubleword(w3,w1,w2));
+     mod(@concat_digit_nat(@concat_digit_pos(p1,w3),w1),@most_significant_digit_pos(w2)) =
+           @mod_nat(@concat_digit_nat(@concat_digit_pos(p1,w3),w1),Pos2Nat(@most_significant_digit_pos(w2)));
+     mod(@concat_digit_nat(@succ_pos(p1),w1),@most_significant_digit_pos(w2)) =
+           @mod_nat(@concat_digit_nat(@succ_pos(p1),w1),Pos2Nat(@most_significant_digit_pos(w2)));
+     mod(@concat_digit_nat(p1,w1),@concat_digit_pos(p2,w2)) =
+           @mod_nat(@concat_digit_nat(p1,w1),Pos2Nat(@concat_digit_pos(p2,w2)));
+     mod(@concat_digit_nat(p1,w1),@succ_pos(p2)) = @mod_nat(@concat_digit_nat(p1,w1),Pos2Nat(@succ_pos(p2)));
+     mod(@succ_nat(n),p) = @mod_nat(@succ_nat(n),Pos2Nat(p));
      @div_nat(@most_significant_digit_nat(w1),@most_significant_digit_nat(w2)) =
            @most_significant_digit_nat(@div_word(w1,w2));
      @div_nat(@most_significant_digit_nat(w1),@concat_digit_nat(p2,w2)) = @most_significant_digit_nat(@zero_word);
      @div_nat(@concat_digit_nat(p1,w1),@most_significant_digit_nat(w2)) =
            @first(@divmod_word(@concat_digit_nat(p1,w1),w2));
-     @div_nat(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2)) = @first(@divmod_aux(@concat_digit_nat(p1,w1),
-                                                                                    @concat_digit_nat(p2,w2)));
+% If p1 < m for x = p1*N+w1, the quotient x div m is a single word, which @div_bold computes directly.
+     @div_nat(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2)) =
+           if(<(Pos2Nat(p1),@concat_digit_nat(p2,w2)),
+              @most_significant_digit_nat(@div_bold(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2))),
+              @first(@divmod_aux(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2))));
      @mod_nat(@most_significant_digit_nat(w1),@most_significant_digit_nat(w2)) =
            @most_significant_digit_nat(@mod_word(w1,w2));
      @mod_nat(@most_significant_digit_nat(w1),@concat_digit_nat(p2,w2)) = @most_significant_digit_nat(w1);
@@ -361,8 +416,12 @@ eqn  @c0 = @most_significant_digit_nat(@zero_word);
            if(@equals_zero_word(w2),
               @concat_digit_nat(p1,w1),
               @most_significant_digit_nat(@mod_nat_word(@concat_digit_nat(p1,w1),w2)));
-     @mod_nat(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2)) = @last(@divmod_aux(@concat_digit_nat(p1,w1),
-                                                                                   @concat_digit_nat(p2,w2)));
+     @mod_nat(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2)) =
+           if(<(Pos2Nat(p1),@concat_digit_nat(p2,w2)),
+              @monus(@concat_digit_nat(p1,w1),
+                     *(@concat_digit_nat(p2,w2),
+                       @most_significant_digit_nat(@div_bold(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2))))),
+              @last(@divmod_aux(@concat_digit_nat(p1,w1),@concat_digit_nat(p2,w2))));
      @mod_nat_word(@most_significant_digit_nat(w1),w2) = @mod_word(w1,w2);
      @mod_nat_word(@concat_digit_nat(p,w1),w2) = @mod_doubleword(@mod_nat_word(Pos2Nat(p),w2),w1,w2);
 
@@ -411,7 +470,14 @@ eqn  @c0 = @most_significant_digit_nat(@zero_word);
 
 % Square root; the code functions cover numbers of up to four words.
      sqrt(@most_significant_digit_nat(w1)) = @most_significant_digit_nat(@sqrt_word(w1));
-     sqrt(@concat_digit_nat(p,w2)) = @sqrt_whr1(@concat_digit_nat(p,w2),Pos2Nat(p),w2);
+% A two-word Nat with a single-digit high part w1+1 has a single-word root, unless w1 = max: then the root is N.
+     sqrt(@concat_digit_nat(@most_significant_digit_pos(w1),w2)) =
+           if(@equals_max_word(w1),
+              @concat_digit_nat(@most_significant_digit_pos(@zero_word),@zero_word),
+              @most_significant_digit_nat(@sqrt_pos_doubleword(w1,w2)));
+     sqrt(@concat_digit_nat(@concat_digit_pos(p,w1),w2)) =
+           @sqrt_whr1(@concat_digit_nat(@concat_digit_pos(p,w1),w2),Pos2Nat(@concat_digit_pos(p,w1)),w2);
+     sqrt(@concat_digit_nat(@succ_pos(p),w2)) = @sqrt_whr1(@concat_digit_nat(@succ_pos(p),w2),Pos2Nat(@succ_pos(p)),w2);
      @sqrt_whr1(n,@most_significant_digit_nat(w1),w2) = @most_significant_digit_nat(@sqrt_doubleword(w1,w2));
      @sqrt_whr1(n,@concat_digit_nat(p,w2),w3) = @sqrt_whr2(n,Pos2Nat(p),w2,w3);
      @sqrt_whr2(n,@most_significant_digit_nat(w1),w2,w3) =

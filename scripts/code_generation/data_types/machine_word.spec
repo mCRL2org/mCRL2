@@ -44,7 +44,21 @@ map  @one_word <"one_word">: @word                                              
      @monus_word <"monus_word">: @word <"left"> # @word <"right"> -> @word                                                                             internal defined_by_code; 
      @div_word <"div_word">: @word <"left"> # @word <"right"> -> @word                                                                                 internal defined_by_code; 
      @mod_word <"mod_word">: @word <"left"> # @word <"right"> -> @word                                                                                 internal defined_by_code;
-     @sqrt_word <"sqrt_word">: @word <"arg"> -> @word                                                                                                  internal defined_by_code;                            
+%% @mod_pos_word(w1,w2) = w1 mod (w2+1); for w2 = max the divisor is N and the result is w1.
+     @mod_pos_word <"mod_pos_word">: @word <"left"> # @word <"right"> -> @word                                                                                 internal defined_by_code;
+%% @div_pos_word(w1,w2) = w1 div (w2+1); for w2 = max the divisor is N and the result is 0.
+     @div_pos_word <"div_pos_word">: @word <"left"> # @word <"right"> -> @word                                                                                 internal defined_by_code;
+%% @times_digits_word(w1,w2) and @times_digits_overflow_word(w1,w2) are the low and high word of (w1+1)*(w2+1)-1.
+     @times_digits_word <"times_digits_word">: @word <"left"> # @word <"right"> -> @word                                                                       internal defined_by_code;
+     @times_digits_overflow_word <"times_digits_overflow_word">: @word <"left"> # @word <"right"> -> @word                                                     internal defined_by_code;
+%% The arguments v and w2 stand for the digits v+1 and w2+1, the value of v and w for (v+1)*N+w, with N = 2^n.
+%% @mod_pos_doubleword(v,w,w2) = ((v+1)*N+w) mod (w2+1); @div_pos_doubleword and @div_pos_doubleword_overflow give the
+%% low word and the high word minus 1 of ((v+1)*N+w) div (w2+1); @sqrt_pos_doubleword(v,w) is the root of (v+1)*N+w for v < max.
+     @mod_pos_doubleword <"mod_pos_doubleword">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                                           internal defined_by_code;
+     @div_pos_doubleword <"div_pos_doubleword">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                                           internal defined_by_code;
+     @div_pos_doubleword_overflow <"div_pos_doubleword_overflow">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                         internal defined_by_code;
+     @sqrt_pos_doubleword <"sqrt_pos_doubleword">: @word <"left"> # @word <"right"> -> @word                                                         internal defined_by_code;
+     @sqrt_word <"sqrt_word">: @word <"arg"> -> @word                                                                                                internal defined_by_code;                            
      @div_doubleword <"div_doubleword">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> -> @word                                                     internal defined_by_code;       
      @div_double_doubleword <"div_double_doubleword">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> # @word <"arg4"> -> @word                      internal defined_by_code; 
      @div_triple_doubleword <"div_triple_doubleword">: @word <"arg1"> # @word <"arg2"> # @word <"arg3"> # @word <"arg4"> # @word <"arg5"> -> @word     internal defined_by_code; 

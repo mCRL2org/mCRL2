@@ -2000,6 +2000,695 @@ namespace mcrl2::data::sort_machine_word
       }
 
 
+      /// \brief Generate identifier \@mod_pos_word.
+      /// \return Identifier \@mod_pos_word.
+      inline
+      const core::identifier_string& mod_pos_word_name()
+      {
+        static core::identifier_string mod_pos_word_name = core::identifier_string("@mod_pos_word");
+        return mod_pos_word_name;
+      }
+
+      /// \brief Constructor for function symbol \@mod_pos_word.
+      
+      /// \return Function symbol mod_pos_word.
+      inline
+      const function_symbol& mod_pos_word()
+      {
+        static function_symbol mod_pos_word(mod_pos_word_name(), make_function_sort_(machine_word(), machine_word(), machine_word()));
+        return mod_pos_word;
+      }
+
+      /// \brief Recogniser for function \@mod_pos_word.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@mod_pos_word.
+      inline
+      bool is_mod_pos_word_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == mod_pos_word();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@mod_pos_word.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \return Application of \@mod_pos_word to a number of arguments.
+      inline
+      application mod_pos_word(const data_expression& arg0, const data_expression& arg1)
+      {
+        return sort_machine_word::mod_pos_word()(arg0, arg1);
+      }
+
+      /// \brief Make an application of function symbol \@mod_pos_word.
+      /// \param[out] result The data expression where the \@mod_pos_word expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      inline
+      void make_mod_pos_word(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      {
+        make_application(result, sort_machine_word::mod_pos_word(),arg0, arg1);
+      }
+
+      /// \brief Recogniser for application of \@mod_pos_word.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol mod_pos_word to a
+      ///     number of arguments.
+      inline
+      bool is_mod_pos_word_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_mod_pos_word_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@mod_pos_word.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \post result is the data expression corresponding to an application of \@mod_pos_word.
+      inline
+      void mod_pos_word_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void mod_pos_word_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==mod_pos_word());
+        mod_pos_word_manual_implementation(result, a[0], a[1]);
+      }
+
+
+      /// \brief Generate identifier \@div_pos_word.
+      /// \return Identifier \@div_pos_word.
+      inline
+      const core::identifier_string& div_pos_word_name()
+      {
+        static core::identifier_string div_pos_word_name = core::identifier_string("@div_pos_word");
+        return div_pos_word_name;
+      }
+
+      /// \brief Constructor for function symbol \@div_pos_word.
+      
+      /// \return Function symbol div_pos_word.
+      inline
+      const function_symbol& div_pos_word()
+      {
+        static function_symbol div_pos_word(div_pos_word_name(), make_function_sort_(machine_word(), machine_word(), machine_word()));
+        return div_pos_word;
+      }
+
+      /// \brief Recogniser for function \@div_pos_word.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@div_pos_word.
+      inline
+      bool is_div_pos_word_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == div_pos_word();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@div_pos_word.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \return Application of \@div_pos_word to a number of arguments.
+      inline
+      application div_pos_word(const data_expression& arg0, const data_expression& arg1)
+      {
+        return sort_machine_word::div_pos_word()(arg0, arg1);
+      }
+
+      /// \brief Make an application of function symbol \@div_pos_word.
+      /// \param[out] result The data expression where the \@div_pos_word expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      inline
+      void make_div_pos_word(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      {
+        make_application(result, sort_machine_word::div_pos_word(),arg0, arg1);
+      }
+
+      /// \brief Recogniser for application of \@div_pos_word.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol div_pos_word to a
+      ///     number of arguments.
+      inline
+      bool is_div_pos_word_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_div_pos_word_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@div_pos_word.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \post result is the data expression corresponding to an application of \@div_pos_word.
+      inline
+      void div_pos_word_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void div_pos_word_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==div_pos_word());
+        div_pos_word_manual_implementation(result, a[0], a[1]);
+      }
+
+
+      /// \brief Generate identifier \@times_digits_word.
+      /// \return Identifier \@times_digits_word.
+      inline
+      const core::identifier_string& times_digits_word_name()
+      {
+        static core::identifier_string times_digits_word_name = core::identifier_string("@times_digits_word");
+        return times_digits_word_name;
+      }
+
+      /// \brief Constructor for function symbol \@times_digits_word.
+      
+      /// \return Function symbol times_digits_word.
+      inline
+      const function_symbol& times_digits_word()
+      {
+        static function_symbol times_digits_word(times_digits_word_name(), make_function_sort_(machine_word(), machine_word(), machine_word()));
+        return times_digits_word;
+      }
+
+      /// \brief Recogniser for function \@times_digits_word.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@times_digits_word.
+      inline
+      bool is_times_digits_word_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == times_digits_word();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@times_digits_word.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \return Application of \@times_digits_word to a number of arguments.
+      inline
+      application times_digits_word(const data_expression& arg0, const data_expression& arg1)
+      {
+        return sort_machine_word::times_digits_word()(arg0, arg1);
+      }
+
+      /// \brief Make an application of function symbol \@times_digits_word.
+      /// \param[out] result The data expression where the \@times_digits_word expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      inline
+      void make_times_digits_word(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      {
+        make_application(result, sort_machine_word::times_digits_word(),arg0, arg1);
+      }
+
+      /// \brief Recogniser for application of \@times_digits_word.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol times_digits_word to a
+      ///     number of arguments.
+      inline
+      bool is_times_digits_word_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_times_digits_word_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@times_digits_word.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \post result is the data expression corresponding to an application of \@times_digits_word.
+      inline
+      void times_digits_word_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void times_digits_word_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==times_digits_word());
+        times_digits_word_manual_implementation(result, a[0], a[1]);
+      }
+
+
+      /// \brief Generate identifier \@times_digits_overflow_word.
+      /// \return Identifier \@times_digits_overflow_word.
+      inline
+      const core::identifier_string& times_digits_overflow_word_name()
+      {
+        static core::identifier_string times_digits_overflow_word_name = core::identifier_string("@times_digits_overflow_word");
+        return times_digits_overflow_word_name;
+      }
+
+      /// \brief Constructor for function symbol \@times_digits_overflow_word.
+      
+      /// \return Function symbol times_digits_overflow_word.
+      inline
+      const function_symbol& times_digits_overflow_word()
+      {
+        static function_symbol times_digits_overflow_word(times_digits_overflow_word_name(), make_function_sort_(machine_word(), machine_word(), machine_word()));
+        return times_digits_overflow_word;
+      }
+
+      /// \brief Recogniser for function \@times_digits_overflow_word.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@times_digits_overflow_word.
+      inline
+      bool is_times_digits_overflow_word_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == times_digits_overflow_word();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@times_digits_overflow_word.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \return Application of \@times_digits_overflow_word to a number of arguments.
+      inline
+      application times_digits_overflow_word(const data_expression& arg0, const data_expression& arg1)
+      {
+        return sort_machine_word::times_digits_overflow_word()(arg0, arg1);
+      }
+
+      /// \brief Make an application of function symbol \@times_digits_overflow_word.
+      /// \param[out] result The data expression where the \@times_digits_overflow_word expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      inline
+      void make_times_digits_overflow_word(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      {
+        make_application(result, sort_machine_word::times_digits_overflow_word(),arg0, arg1);
+      }
+
+      /// \brief Recogniser for application of \@times_digits_overflow_word.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol times_digits_overflow_word to a
+      ///     number of arguments.
+      inline
+      bool is_times_digits_overflow_word_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_times_digits_overflow_word_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@times_digits_overflow_word.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \post result is the data expression corresponding to an application of \@times_digits_overflow_word.
+      inline
+      void times_digits_overflow_word_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void times_digits_overflow_word_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==times_digits_overflow_word());
+        times_digits_overflow_word_manual_implementation(result, a[0], a[1]);
+      }
+
+
+      /// \brief Generate identifier \@mod_pos_doubleword.
+      /// \return Identifier \@mod_pos_doubleword.
+      inline
+      const core::identifier_string& mod_pos_doubleword_name()
+      {
+        static core::identifier_string mod_pos_doubleword_name = core::identifier_string("@mod_pos_doubleword");
+        return mod_pos_doubleword_name;
+      }
+
+      /// \brief Constructor for function symbol \@mod_pos_doubleword.
+      
+      /// \return Function symbol mod_pos_doubleword.
+      inline
+      const function_symbol& mod_pos_doubleword()
+      {
+        static function_symbol mod_pos_doubleword(mod_pos_doubleword_name(), make_function_sort_(machine_word(), machine_word(), machine_word(), machine_word()));
+        return mod_pos_doubleword;
+      }
+
+      /// \brief Recogniser for function \@mod_pos_doubleword.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@mod_pos_doubleword.
+      inline
+      bool is_mod_pos_doubleword_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == mod_pos_doubleword();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@mod_pos_doubleword.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \return Application of \@mod_pos_doubleword to a number of arguments.
+      inline
+      application mod_pos_doubleword(const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        return sort_machine_word::mod_pos_doubleword()(arg0, arg1, arg2);
+      }
+
+      /// \brief Make an application of function symbol \@mod_pos_doubleword.
+      /// \param[out] result The data expression where the \@mod_pos_doubleword expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      inline
+      void make_mod_pos_doubleword(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        make_application(result, sort_machine_word::mod_pos_doubleword(),arg0, arg1, arg2);
+      }
+
+      /// \brief Recogniser for application of \@mod_pos_doubleword.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol mod_pos_doubleword to a
+      ///     number of arguments.
+      inline
+      bool is_mod_pos_doubleword_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_mod_pos_doubleword_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@mod_pos_doubleword.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \post result is the data expression corresponding to an application of \@mod_pos_doubleword.
+      inline
+      void mod_pos_doubleword_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void mod_pos_doubleword_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==mod_pos_doubleword());
+        mod_pos_doubleword_manual_implementation(result, a[0], a[1], a[2]);
+      }
+
+
+      /// \brief Generate identifier \@div_pos_doubleword.
+      /// \return Identifier \@div_pos_doubleword.
+      inline
+      const core::identifier_string& div_pos_doubleword_name()
+      {
+        static core::identifier_string div_pos_doubleword_name = core::identifier_string("@div_pos_doubleword");
+        return div_pos_doubleword_name;
+      }
+
+      /// \brief Constructor for function symbol \@div_pos_doubleword.
+      
+      /// \return Function symbol div_pos_doubleword.
+      inline
+      const function_symbol& div_pos_doubleword()
+      {
+        static function_symbol div_pos_doubleword(div_pos_doubleword_name(), make_function_sort_(machine_word(), machine_word(), machine_word(), machine_word()));
+        return div_pos_doubleword;
+      }
+
+      /// \brief Recogniser for function \@div_pos_doubleword.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@div_pos_doubleword.
+      inline
+      bool is_div_pos_doubleword_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == div_pos_doubleword();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@div_pos_doubleword.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \return Application of \@div_pos_doubleword to a number of arguments.
+      inline
+      application div_pos_doubleword(const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        return sort_machine_word::div_pos_doubleword()(arg0, arg1, arg2);
+      }
+
+      /// \brief Make an application of function symbol \@div_pos_doubleword.
+      /// \param[out] result The data expression where the \@div_pos_doubleword expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      inline
+      void make_div_pos_doubleword(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        make_application(result, sort_machine_word::div_pos_doubleword(),arg0, arg1, arg2);
+      }
+
+      /// \brief Recogniser for application of \@div_pos_doubleword.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol div_pos_doubleword to a
+      ///     number of arguments.
+      inline
+      bool is_div_pos_doubleword_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_div_pos_doubleword_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@div_pos_doubleword.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \post result is the data expression corresponding to an application of \@div_pos_doubleword.
+      inline
+      void div_pos_doubleword_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void div_pos_doubleword_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==div_pos_doubleword());
+        div_pos_doubleword_manual_implementation(result, a[0], a[1], a[2]);
+      }
+
+
+      /// \brief Generate identifier \@div_pos_doubleword_overflow.
+      /// \return Identifier \@div_pos_doubleword_overflow.
+      inline
+      const core::identifier_string& div_pos_doubleword_overflow_name()
+      {
+        static core::identifier_string div_pos_doubleword_overflow_name = core::identifier_string("@div_pos_doubleword_overflow");
+        return div_pos_doubleword_overflow_name;
+      }
+
+      /// \brief Constructor for function symbol \@div_pos_doubleword_overflow.
+      
+      /// \return Function symbol div_pos_doubleword_overflow.
+      inline
+      const function_symbol& div_pos_doubleword_overflow()
+      {
+        static function_symbol div_pos_doubleword_overflow(div_pos_doubleword_overflow_name(), make_function_sort_(machine_word(), machine_word(), machine_word(), machine_word()));
+        return div_pos_doubleword_overflow;
+      }
+
+      /// \brief Recogniser for function \@div_pos_doubleword_overflow.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@div_pos_doubleword_overflow.
+      inline
+      bool is_div_pos_doubleword_overflow_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == div_pos_doubleword_overflow();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@div_pos_doubleword_overflow.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \return Application of \@div_pos_doubleword_overflow to a number of arguments.
+      inline
+      application div_pos_doubleword_overflow(const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        return sort_machine_word::div_pos_doubleword_overflow()(arg0, arg1, arg2);
+      }
+
+      /// \brief Make an application of function symbol \@div_pos_doubleword_overflow.
+      /// \param[out] result The data expression where the \@div_pos_doubleword_overflow expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      inline
+      void make_div_pos_doubleword_overflow(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2)
+      {
+        make_application(result, sort_machine_word::div_pos_doubleword_overflow(),arg0, arg1, arg2);
+      }
+
+      /// \brief Recogniser for application of \@div_pos_doubleword_overflow.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol div_pos_doubleword_overflow to a
+      ///     number of arguments.
+      inline
+      bool is_div_pos_doubleword_overflow_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_div_pos_doubleword_overflow_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@div_pos_doubleword_overflow.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \param[in] arg2 A data expression.
+      /// \post result is the data expression corresponding to an application of \@div_pos_doubleword_overflow.
+      inline
+      void div_pos_doubleword_overflow_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1, const data_expression& arg2);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void div_pos_doubleword_overflow_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==div_pos_doubleword_overflow());
+        div_pos_doubleword_overflow_manual_implementation(result, a[0], a[1], a[2]);
+      }
+
+
+      /// \brief Generate identifier \@sqrt_pos_doubleword.
+      /// \return Identifier \@sqrt_pos_doubleword.
+      inline
+      const core::identifier_string& sqrt_pos_doubleword_name()
+      {
+        static core::identifier_string sqrt_pos_doubleword_name = core::identifier_string("@sqrt_pos_doubleword");
+        return sqrt_pos_doubleword_name;
+      }
+
+      /// \brief Constructor for function symbol \@sqrt_pos_doubleword.
+      
+      /// \return Function symbol sqrt_pos_doubleword.
+      inline
+      const function_symbol& sqrt_pos_doubleword()
+      {
+        static function_symbol sqrt_pos_doubleword(sqrt_pos_doubleword_name(), make_function_sort_(machine_word(), machine_word(), machine_word()));
+        return sqrt_pos_doubleword;
+      }
+
+      /// \brief Recogniser for function \@sqrt_pos_doubleword.
+      /// \param e A data expression.
+      /// \return true iff e is the function symbol matching \@sqrt_pos_doubleword.
+      inline
+      bool is_sqrt_pos_doubleword_function_symbol(const atermpp::aterm& e)
+      {
+        if (is_function_symbol(e))
+        {
+          return atermpp::down_cast<function_symbol>(e) == sqrt_pos_doubleword();
+        }
+        return false;
+      }
+
+      /// \brief Application of function symbol \@sqrt_pos_doubleword.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \return Application of \@sqrt_pos_doubleword to a number of arguments.
+      inline
+      application sqrt_pos_doubleword(const data_expression& arg0, const data_expression& arg1)
+      {
+        return sort_machine_word::sqrt_pos_doubleword()(arg0, arg1);
+      }
+
+      /// \brief Make an application of function symbol \@sqrt_pos_doubleword.
+      /// \param[out] result The data expression where the \@sqrt_pos_doubleword expression is put.
+      
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      inline
+      void make_sqrt_pos_doubleword(data_expression& result, const data_expression& arg0, const data_expression& arg1)
+      {
+        make_application(result, sort_machine_word::sqrt_pos_doubleword(),arg0, arg1);
+      }
+
+      /// \brief Recogniser for application of \@sqrt_pos_doubleword.
+      /// \param e A data expression.
+      /// \return true iff e is an application of function symbol sqrt_pos_doubleword to a
+      ///     number of arguments.
+      inline
+      bool is_sqrt_pos_doubleword_application(const atermpp::aterm& e)
+      {
+        return is_application(e) && is_sqrt_pos_doubleword_function_symbol(atermpp::down_cast<application>(e).head());
+      }
+
+      /// \brief The data expression of an application of the function symbol \@sqrt_pos_doubleword.
+      /// \details This function is to be implemented manually.
+      /// \param[out] result The data expression where the result is stored.
+      /// \param[in] arg0 A data expression.
+      /// \param[in] arg1 A data expression.
+      /// \post result is the data expression corresponding to an application of \@sqrt_pos_doubleword.
+      inline
+      void sqrt_pos_doubleword_manual_implementation(data_expression& result, const data_expression& arg0, const data_expression& arg1);
+
+
+      /// \brief Application of a function that is user defined instead of by rewrite rules. It does not have sort parameters.
+      inline
+      void sqrt_pos_doubleword_application(data_expression& result, const data_expression& a1)
+      {
+        assert(is_application(a1));
+        const application& a=atermpp::down_cast<application>(a1);
+        // assert(a.head()==sqrt_pos_doubleword());
+        sqrt_pos_doubleword_manual_implementation(result, a[0], a[1]);
+      }
+
+
       /// \brief Generate identifier \@sqrt_word.
       /// \return Identifier \@sqrt_word.
       inline
@@ -3673,6 +4362,14 @@ namespace mcrl2::data::sort_machine_word
         result.push_back(sort_machine_word::monus_word());
         result.push_back(sort_machine_word::div_word());
         result.push_back(sort_machine_word::mod_word());
+        result.push_back(sort_machine_word::mod_pos_word());
+        result.push_back(sort_machine_word::div_pos_word());
+        result.push_back(sort_machine_word::times_digits_word());
+        result.push_back(sort_machine_word::times_digits_overflow_word());
+        result.push_back(sort_machine_word::mod_pos_doubleword());
+        result.push_back(sort_machine_word::div_pos_doubleword());
+        result.push_back(sort_machine_word::div_pos_doubleword_overflow());
+        result.push_back(sort_machine_word::sqrt_pos_doubleword());
         result.push_back(sort_machine_word::sqrt_word());
         result.push_back(sort_machine_word::div_doubleword());
         result.push_back(sort_machine_word::div_double_doubleword());
@@ -3737,6 +4434,14 @@ namespace mcrl2::data::sort_machine_word
         result.push_back(sort_machine_word::monus_word());
         result.push_back(sort_machine_word::div_word());
         result.push_back(sort_machine_word::mod_word());
+        result.push_back(sort_machine_word::mod_pos_word());
+        result.push_back(sort_machine_word::div_pos_word());
+        result.push_back(sort_machine_word::times_digits_word());
+        result.push_back(sort_machine_word::times_digits_overflow_word());
+        result.push_back(sort_machine_word::mod_pos_doubleword());
+        result.push_back(sort_machine_word::div_pos_doubleword());
+        result.push_back(sort_machine_word::div_pos_doubleword_overflow());
+        result.push_back(sort_machine_word::sqrt_pos_doubleword());
         result.push_back(sort_machine_word::sqrt_word());
         result.push_back(sort_machine_word::div_doubleword());
         result.push_back(sort_machine_word::div_double_doubleword());
@@ -3791,6 +4496,14 @@ namespace mcrl2::data::sort_machine_word
         result[sort_machine_word::monus_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::monus_word_application,"sort_machine_word::monus_word_manual_implementation");
         result[sort_machine_word::div_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::div_word_application,"sort_machine_word::div_word_manual_implementation");
         result[sort_machine_word::mod_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::mod_word_application,"sort_machine_word::mod_word_manual_implementation");
+        result[sort_machine_word::mod_pos_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::mod_pos_word_application,"sort_machine_word::mod_pos_word_manual_implementation");
+        result[sort_machine_word::div_pos_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::div_pos_word_application,"sort_machine_word::div_pos_word_manual_implementation");
+        result[sort_machine_word::times_digits_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::times_digits_word_application,"sort_machine_word::times_digits_word_manual_implementation");
+        result[sort_machine_word::times_digits_overflow_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::times_digits_overflow_word_application,"sort_machine_word::times_digits_overflow_word_manual_implementation");
+        result[sort_machine_word::mod_pos_doubleword()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::mod_pos_doubleword_application,"sort_machine_word::mod_pos_doubleword_manual_implementation");
+        result[sort_machine_word::div_pos_doubleword()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::div_pos_doubleword_application,"sort_machine_word::div_pos_doubleword_manual_implementation");
+        result[sort_machine_word::div_pos_doubleword_overflow()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::div_pos_doubleword_overflow_application,"sort_machine_word::div_pos_doubleword_overflow_manual_implementation");
+        result[sort_machine_word::sqrt_pos_doubleword()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::sqrt_pos_doubleword_application,"sort_machine_word::sqrt_pos_doubleword_manual_implementation");
         result[sort_machine_word::sqrt_word()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::sqrt_word_application,"sort_machine_word::sqrt_word_manual_implementation");
         result[sort_machine_word::div_doubleword()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::div_doubleword_application,"sort_machine_word::div_doubleword_manual_implementation");
         result[sort_machine_word::div_double_doubleword()]=std::pair<std::function<void(data_expression&, const data_expression&)>, std::string>(sort_machine_word::div_double_doubleword_application,"sort_machine_word::div_double_doubleword_manual_implementation");
@@ -3832,7 +4545,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& left(const data_expression& e)
       {
-        assert(is_add_word_application(e) || is_add_with_carry_word_application(e) || is_add_overflow_word_application(e) || is_add_with_carry_overflow_word_application(e) || is_times_word_application(e) || is_times_overflow_word_application(e) || is_minus_word_application(e) || is_monus_word_application(e) || is_div_word_application(e) || is_mod_word_application(e) || is_equal_word_application(e) || is_not_equal_word_application(e) || is_less_word_application(e) || is_less_equal_word_application(e) || is_greater_word_application(e) || is_greater_equal_word_application(e));
+        assert(is_add_word_application(e) || is_add_with_carry_word_application(e) || is_add_overflow_word_application(e) || is_add_with_carry_overflow_word_application(e) || is_times_word_application(e) || is_times_overflow_word_application(e) || is_minus_word_application(e) || is_monus_word_application(e) || is_div_word_application(e) || is_mod_word_application(e) || is_mod_pos_word_application(e) || is_div_pos_word_application(e) || is_times_digits_word_application(e) || is_times_digits_overflow_word_application(e) || is_sqrt_pos_doubleword_application(e) || is_equal_word_application(e) || is_not_equal_word_application(e) || is_less_word_application(e) || is_less_equal_word_application(e) || is_greater_word_application(e) || is_greater_equal_word_application(e));
         return atermpp::down_cast<application>(e)[0];
       }
 
@@ -3844,7 +4557,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& right(const data_expression& e)
       {
-        assert(is_add_word_application(e) || is_add_with_carry_word_application(e) || is_add_overflow_word_application(e) || is_add_with_carry_overflow_word_application(e) || is_times_word_application(e) || is_times_overflow_word_application(e) || is_minus_word_application(e) || is_monus_word_application(e) || is_div_word_application(e) || is_mod_word_application(e) || is_equal_word_application(e) || is_not_equal_word_application(e) || is_less_word_application(e) || is_less_equal_word_application(e) || is_greater_word_application(e) || is_greater_equal_word_application(e));
+        assert(is_add_word_application(e) || is_add_with_carry_word_application(e) || is_add_overflow_word_application(e) || is_add_with_carry_overflow_word_application(e) || is_times_word_application(e) || is_times_overflow_word_application(e) || is_minus_word_application(e) || is_monus_word_application(e) || is_div_word_application(e) || is_mod_word_application(e) || is_mod_pos_word_application(e) || is_div_pos_word_application(e) || is_times_digits_word_application(e) || is_times_digits_overflow_word_application(e) || is_sqrt_pos_doubleword_application(e) || is_equal_word_application(e) || is_not_equal_word_application(e) || is_less_word_application(e) || is_less_equal_word_application(e) || is_greater_word_application(e) || is_greater_equal_word_application(e));
         return atermpp::down_cast<application>(e)[1];
       }
 
@@ -3856,7 +4569,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& arg1(const data_expression& e)
       {
-        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
+        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_mod_pos_doubleword_application(e) || is_div_pos_doubleword_application(e) || is_div_pos_doubleword_overflow_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
         return atermpp::down_cast<application>(e)[0];
       }
 
@@ -3868,7 +4581,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& arg2(const data_expression& e)
       {
-        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
+        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_mod_pos_doubleword_application(e) || is_div_pos_doubleword_application(e) || is_div_pos_doubleword_overflow_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e) || is_shift_right_application(e));
         return atermpp::down_cast<application>(e)[1];
       }
 
@@ -3880,7 +4593,7 @@ namespace mcrl2::data::sort_machine_word
       inline
       const data_expression& arg3(const data_expression& e)
       {
-        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e));
+        assert(is_times_with_carry_word_application(e) || is_times_with_carry_overflow_word_application(e) || is_times_bij_word_application(e) || is_times_bij_overflow_word_application(e) || is_mod_pos_doubleword_application(e) || is_div_pos_doubleword_application(e) || is_div_pos_doubleword_overflow_application(e) || is_div_doubleword_application(e) || is_div_double_doubleword_application(e) || is_div_triple_doubleword_application(e) || is_mod_doubleword_application(e) || is_sqrt_tripleword_application(e) || is_sqrt_tripleword_overflow_application(e) || is_sqrt_quadrupleword_application(e) || is_sqrt_quadrupleword_overflow_application(e));
         return atermpp::down_cast<application>(e)[2];
       }
 

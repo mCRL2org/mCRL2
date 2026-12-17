@@ -1574,8 +1574,8 @@ namespace mcrl2::data::sort_int
         result.emplace_back(variable_list({vn, vp}), plus(cint(vn), cneg(vp)), minus(vn, sort_nat::pos2nat(vp)));
         result.emplace_back(variable_list({vn, vp}), plus(cneg(vp), cint(vn)), minus(vn, sort_nat::pos2nat(vp)));
         result.emplace_back(variable_list({vp, vq}), plus(cneg(vp), cneg(vq)), cneg(plus(vp, vq)));
-        result.emplace_back(variable_list({vp, vq}), less_equal(vq, vp), minus(vp, vq), cint(sort_nat::monus(sort_nat::pos2nat(vp), sort_nat::pos2nat(vq))));
-        result.emplace_back(variable_list({vp, vq}), less(vp, vq), minus(vp, vq), negate(sort_nat::monus(sort_nat::pos2nat(vq), sort_nat::pos2nat(vp))));
+        result.emplace_back(variable_list({vp, vq}), less_equal(vq, vp), minus(vp, vq), cint(sort_nat::monus_pos(vp, vq)));
+        result.emplace_back(variable_list({vp, vq}), less(vp, vq), minus(vp, vq), negate(sort_nat::monus_pos(vq, vp)));
         result.emplace_back(variable_list({vm, vn}), less_equal(vn, vm), minus(vm, vn), cint(sort_nat::monus(vm, vn)));
         result.emplace_back(variable_list({vm, vn}), less(vm, vn), minus(vm, vn), negate(sort_nat::monus(vn, vm)));
         result.emplace_back(variable_list({vx, vy}), minus(vx, vy), plus(vx, negate(vy)));
