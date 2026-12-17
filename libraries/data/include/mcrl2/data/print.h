@@ -516,6 +516,22 @@ bool is_snoc(const application& x)
   return sort_list::is_snoc_application(x) && !is_snoc_list(x);
 }
 
+// The precedences of data expressions, from weakest to strongest binding. They must be consistent with the grammar.
+constexpr int where_clause_precedence = 0;
+constexpr int binder_precedence = 1; // forall, exists, lambda
+constexpr int implies_precedence = 2; // =>
+constexpr int or_precedence = 3; // ||
+constexpr int and_precedence = 4; // &&
+constexpr int equality_precedence = 5; // ==, !=
+constexpr int comparison_precedence = 6; // <, <=, >, >=, in
+constexpr int cons_precedence = 7; // |>
+constexpr int snoc_precedence = 8; // <|
+constexpr int concat_precedence = 9; // ++
+constexpr int additive_precedence = 10; // +, -
+constexpr int division_precedence = 11; // div, mod, /
+constexpr int multiplicative_precedence = 12; // *, .
+constexpr int function_update_precedence = 13;
+
 } // namespace detail
 
 int precedence(const data_expression& x);
@@ -539,7 +555,7 @@ int precedence(const application& x)
   if ((sort_pos::is_concat_digit_pos_application(x) && !sort_pos::is_positive_constant(x))
       || (sort_nat::is_concat_digit_nat_application(x) && !sort_nat::is_natural_constant(x)))
   {
-    return 10;
+    return detail::additive_precedence;
   }
 #endif
   // N.B. this code should match printing of a creal
@@ -558,21 +574,21 @@ int precedence(const application& x)
   }
   else if (detail::is_implies(x))
   {
-    return 2;
+    return detail::implies_precedence;
   }
   else if (detail::is_or(x))
   {
-    return 3;
+    return detail::or_precedence;
   }
   else if (detail::is_and(x))
   {
-    return 4;
+    return detail::and_precedence;
   }
   else if (detail::is_equal_to(x) ||
            detail::is_not_equal_to(x)
           )
   {
-    return 5;
+    return detail::equality_precedence;
   }
   else if (   detail::is_less(x)
               || detail::is_less_equal(x)
@@ -581,19 +597,19 @@ int precedence(const application& x)
               || detail::is_in(x)
           )
   {
-    return 6;
+    return detail::comparison_precedence;
   }
   else if (detail::is_cons(x))
   {
-    return 7;
+    return detail::cons_precedence;
   }
   else if (detail::is_snoc(x))
   {
-    return 8;
+    return detail::snoc_precedence;
   }
   else if (detail::is_concat(x))
   {
-    return 9;
+    return detail::concat_precedence;
   }
   else if (   detail::is_plus(x)
               || detail::is_minus(x)
@@ -603,7 +619,7 @@ int precedence(const application& x)
               || detail::is_bag_difference(x)
           )
   {
-    return 10;
+    return detail::additive_precedence;
   }
   else if (   detail::is_div(x)
               || detail::is_mod(x)
@@ -613,7 +629,7 @@ int precedence(const application& x)
               || detail::is_divides(x)
           )
   {
-    return 11;
+    return detail::division_precedence;
   }
   else if (   detail::is_times(x)
               || detail::is_element_at(x)
@@ -621,22 +637,22 @@ int precedence(const application& x)
               || detail::is_bag_intersection(x)
           )
   {
-    return 12;
+    return detail::multiplicative_precedence;
   }
   else if (is_function_update_application(x) || is_function_update_stable_application(x))
   {
-    return 13;
+    return detail::function_update_precedence;
   }
   // TODO: add function application (there seems to be no recognizer for it)
   return core::detail::max_precedence;
 }
 
-constexpr int precedence(const forall&)            { return 1; }
-constexpr int precedence(const exists&)            { return 1; }
-constexpr int precedence(const lambda&)            { return 1; }
+constexpr int precedence(const forall&)            { return detail::binder_precedence; }
+constexpr int precedence(const exists&)            { return detail::binder_precedence; }
+constexpr int precedence(const lambda&)            { return detail::binder_precedence; }
 constexpr int precedence(const set_comprehension&) { return core::detail::max_precedence; }
 constexpr int precedence(const bag_comprehension&) { return core::detail::max_precedence; }
-constexpr int precedence(const where_clause&)      { return 0; }
+constexpr int precedence(const where_clause&)      { return detail::where_clause_precedence; }
 inline int precedence(const data_expression& x)
 {
   if (data::is_application(x))            { return precedence(atermpp::down_cast<application>(x)); }
@@ -2393,7 +2409,7 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
       // The high part can print as a sum, such as p + 1 for @succ_pos(p), and then needs parentheses.
       const data_expression& high = sort_nat::arg1(x);
       derived().print("(" + max_machine_number_string() + "*");
-      print_expression(high, precedence(high) < 12);
+      print_expression(high, precedence(high) < detail::multiplicative_precedence);
       derived().print(") + ");
       derived().apply(sort_nat::arg2(x));
     } 
