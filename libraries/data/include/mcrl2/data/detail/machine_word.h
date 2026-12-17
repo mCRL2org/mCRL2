@@ -173,6 +173,42 @@ inline std::size_t mod_word(const std::size_t n1, const std::size_t n2)
   return n1 % n2;
 }
 
+/// \brief n1 modulo n2+1, where n2+1 = 2^64 if n2 is the maximal word.
+inline std::size_t mod_pos_word(const std::size_t n1, const std::size_t n2)
+{
+  return n2 == std::numeric_limits<std::size_t>::max() ? n1 : n1 % (n2 + 1);
+}
+
+/// \brief n1 div n2+1, where n2+1 = 2^64 if n2 is the maximal word.
+inline std::size_t div_pos_word(const std::size_t n1, const std::size_t n2)
+{
+  return n2 == std::numeric_limits<std::size_t>::max() ? 0 : n1 / (n2 + 1);
+}
+
+/// \brief The low word of (n1+1)*(n2+1)-1, which is below 2^128.
+inline std::size_t times_digits_word(const std::size_t n1, const std::size_t n2)
+{
+  // In C++ overflow of unsigned integer operators is defined behaviour.
+  return n1 * n2 + n1 + n2;
+}
+
+/// \brief The high word of (n1+1)*(n2+1)-1, which is below 2^128.
+std::size_t times_digits_overflow_word(std::size_t n1, std::size_t n2);
+
+/// \brief ((v+1)*2^64+w) mod (d+1).
+std::size_t mod_pos_doubleword(std::size_t v, std::size_t w, std::size_t d);
+
+/// \brief The low word of ((v+1)*2^64+w) div (d+1).
+std::size_t div_pos_doubleword(std::size_t v, std::size_t w, std::size_t d);
+
+/// \brief The high word minus 1 of ((v+1)*2^64+w) div (d+1), which is (v+1) div (d+1) - 1. Only meaningful if the
+///        quotient has a high word, i.e., if v >= d.
+std::size_t div_pos_doubleword_overflow(std::size_t v, std::size_t w, std::size_t d);
+
+/// \brief The square root of (v+1)*2^64+w, rounded down, for v below the maximal word; for v the maximal word the
+///        root is 2^64, whose low word 0 is returned.
+std::size_t sqrt_pos_doubleword(std::size_t v, std::size_t w);
+
 std::size_t div_doubleword(std::size_t n1, std::size_t n2, std::size_t n3);
 
 std::size_t mod_doubleword(std::size_t n1, std::size_t n2, std::size_t n3);
@@ -513,6 +549,88 @@ inline void mod_word_manual_implementation(data_expression& result, const data_e
   make_machine_number(result, detail::mod_word(
                               atermpp::down_cast<machine_number>(e1).value(), 
                               atermpp::down_cast<machine_number>(e2).value()));
+}
+
+/// \brief Calculates e1 modulo e2+1.
+inline void mod_pos_word_manual_implementation(data_expression& result, const data_expression& e1, const data_expression& e2)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2));
+  make_machine_number(result, detail::mod_pos_word(atermpp::down_cast<machine_number>(e1).value(),
+                                                   atermpp::down_cast<machine_number>(e2).value()));
+}
+
+/// \brief Calculates e1 div e2+1.
+inline void div_pos_word_manual_implementation(data_expression& result, const data_expression& e1, const data_expression& e2)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2));
+  make_machine_number(result, detail::div_pos_word(atermpp::down_cast<machine_number>(e1).value(),
+                                                   atermpp::down_cast<machine_number>(e2).value()));
+}
+
+/// \brief Calculates ((e1+1)*2^64+e2) mod (e3+1).
+inline void mod_pos_doubleword_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2,
+  const data_expression& e3)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2) && is_machine_number(e3));
+  make_machine_number(result, detail::mod_pos_doubleword(atermpp::down_cast<machine_number>(e1).value(),
+                                                         atermpp::down_cast<machine_number>(e2).value(),
+                                                         atermpp::down_cast<machine_number>(e3).value()));
+}
+
+/// \brief The low word of ((e1+1)*2^64+e2) div (e3+1).
+inline void div_pos_doubleword_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2,
+  const data_expression& e3)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2) && is_machine_number(e3));
+  make_machine_number(result, detail::div_pos_doubleword(atermpp::down_cast<machine_number>(e1).value(),
+                                                         atermpp::down_cast<machine_number>(e2).value(),
+                                                         atermpp::down_cast<machine_number>(e3).value()));
+}
+
+/// \brief The high word minus 1 of ((e1+1)*2^64+e2) div (e3+1).
+inline void div_pos_doubleword_overflow_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2,
+  const data_expression& e3)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2) && is_machine_number(e3));
+  make_machine_number(result, detail::div_pos_doubleword_overflow(atermpp::down_cast<machine_number>(e1).value(),
+                                                                  atermpp::down_cast<machine_number>(e2).value(),
+                                                                  atermpp::down_cast<machine_number>(e3).value()));
+}
+
+/// \brief The square root of (e1+1)*2^64+e2, rounded down, for e1 below the maximal word.
+inline void sqrt_pos_doubleword_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2));
+  make_machine_number(result, detail::sqrt_pos_doubleword(atermpp::down_cast<machine_number>(e1).value(),
+                                                          atermpp::down_cast<machine_number>(e2).value()));
+}
+
+/// \brief The low word of (e1+1)*(e2+1)-1.
+inline void times_digits_word_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2));
+  make_machine_number(result, detail::times_digits_word(atermpp::down_cast<machine_number>(e1).value(),
+                                                        atermpp::down_cast<machine_number>(e2).value()));
+}
+
+/// \brief The high word of (e1+1)*(e2+1)-1.
+inline void times_digits_overflow_word_manual_implementation(data_expression& result,
+  const data_expression& e1,
+  const data_expression& e2)
+{
+  assert(is_machine_number(e1) && is_machine_number(e2));
+  make_machine_number(result, detail::times_digits_overflow_word(atermpp::down_cast<machine_number>(e1).value(),
+                                                                 atermpp::down_cast<machine_number>(e2).value()));
 }
 
 /// \brief The square root of e, rounded down to a machine word. 

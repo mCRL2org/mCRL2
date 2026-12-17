@@ -157,7 +157,12 @@ eqn  @c1 = @most_significant_digit_pos(@zero_word);
 
 % A digit w+1 is multiplied as the standard word @succ_word(w) if w is not @max_word, and the digit N = 2^n is a shift.
 % @times_digit(p,w) = p*(w+1), @times_base(p) = p*N, @plus_shift(p,q) = p*N+q.
-     *(p,@most_significant_digit_pos(w1)) = @times_digit(p,w1);
+% Jitty tries a rule with only variables on the left before rewriting arguments, so p*(w2+1) is split on p to let
+% two single digits be multiplied directly: (w1+1)*(w2+1) = h*N+l+1 with l and h the words of @times_digits_word.
+     *(@most_significant_digit_pos(w1),@most_significant_digit_pos(w2)) =
+           @times_whr_mult_overflow(@times_digits_word(w1,w2),@times_digits_overflow_word(w1,w2));
+     *(@concat_digit_pos(p1,w1),@most_significant_digit_pos(w2)) = @times_digit(@concat_digit_pos(p1,w1),w2);
+     *(@succ_pos(p1),@most_significant_digit_pos(w2)) = @times_digit(@succ_pos(p1),w2);
      *(@most_significant_digit_pos(w1),@concat_digit_pos(p2,w2)) = @times_digit(@concat_digit_pos(p2,w2),w1);
      *(@concat_digit_pos(p1,w1),@concat_digit_pos(p2,w2)) = if(<(p1,p2),
                                                        @times_ordered(@concat_digit_pos(p1,w1),@concat_digit_pos(p2,w2)),

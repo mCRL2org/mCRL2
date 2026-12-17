@@ -89,7 +89,7 @@ eqn ==(@cInt(m),@cInt(n)) = ==(m,n);
     @not_equals_zero(n) -> -(n) = @cNeg(Nat2Pos(n));
     -(@cInt(n)) = -(n);
     -(@cNeg(p)) = @cInt(Pos2Nat(p));
-    succ(@cInt(n)) = @cInt(@succ_nat(n));  
+    succ(@cInt(n)) = @cInt(@succ_nat(n));
     succ(@cNeg(p)) = -(pred(p));
 % The 1 of Pos is @most_significant_digit_pos(@zero_word).
     pred(n) = if(@equals_zero(n), @cNeg(@most_significant_digit_pos(@zero_word)), @cInt(@natpred(n)));
@@ -99,8 +99,8 @@ eqn ==(@cInt(m),@cInt(n)) = ==(m,n);
     +(@cInt(n),@cNeg(p)) = -(n,Pos2Nat(p));
     +(@cNeg(p),@cInt(n)) = -(n,Pos2Nat(p));
     +(@cNeg(p),@cNeg(q)) = @cNeg(+(p,q));
-    <=(q,p) -> -(p,q) = @cInt(@monus(Pos2Nat(p),Pos2Nat(q)));
-    <(p,q) -> -(p,q) = -(@monus(Pos2Nat(q),Pos2Nat(p)));
+    <=(q,p) -> -(p,q) = @cInt(@monus_pos(p,q));
+    <(p,q) -> -(p,q) = -(@monus_pos(q,p));
     <=(n,m) -> -(m,n) = @cInt(@monus(m,n));
     <(m,n) -> -(m,n) = -(@monus(n,m));
     -(x,y) = +(x, -(y));
@@ -114,4 +114,3 @@ eqn ==(@cInt(m),@cInt(n)) = ==(m,n);
     mod(@cNeg(p),q) = Int2Nat(-(q,succ(mod(pred(p),q))));
     exp(@cInt(m),n) = @cInt(exp(m,n));
     exp(@cNeg(p),n) = if(@is_odd(n), @cNeg(exp(p,n)), @cInt(Pos2Nat(exp(p,n))));
-
