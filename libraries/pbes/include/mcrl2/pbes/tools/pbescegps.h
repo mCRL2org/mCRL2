@@ -21,6 +21,7 @@
 #include "mcrl2/data/data_expression.h"
 #include "mcrl2/data/rewrite_strategy.h"
 #include "mcrl2/data/rewriter.h"
+#include "mcrl2/data/selection.h"
 #include "mcrl2/data/standard_utility.h"
 #include "mcrl2/data/variable.h"
 #include "mcrl2/pbes/algorithms.h"
@@ -35,6 +36,7 @@
 #include "mcrl2/pbes/detail/stategraph_local_algorithm.h"
 #include "mcrl2/pbes/detail/stategraph_local_reset_variables.h"
 #include "mcrl2/pbes/detail/stategraph_pbes.h"
+#include "mcrl2/pbes/find.h"
 #include "mcrl2/pbes/io.h"
 #include "mcrl2/pbes/parelm.h"
 #include "mcrl2/pbes/pbes_equation.h"
@@ -131,6 +133,24 @@ inline std::string format_round_timing(std::size_t round, double seconds)
   return out.str();
 }
 
+// Shared rewriter; with pruning enabled only the equations reachable from the
+// PBES are compiled. Global variables compensate for symbols that instantiating
+// free variables may introduce.
+inline data::rewriter construct_cegps_rewriter(const data::data_specification& data,
+  data::rewrite_strategy strategy,
+  const std::set<data::function_symbol>& function_symbols,
+  const std::set<data::variable>& global_variables,
+  bool remove_unused_rewrite_rules)
+{
+  if (!remove_unused_rewrite_rules)
+  {
+    return data::rewriter(data, strategy);
+  }
+  return data::rewriter(data,
+    data::used_data_equation_selector(data, function_symbols, global_variables, false),
+    strategy);
+}
+
 #ifdef MCRL2_ENABLE_SYLVAN
 // Maps the tool options, including --solve-symbolic-args, onto the in-process symbolic
 // reachability options.
@@ -152,7 +172,14 @@ inline symbolic_reachability_options lazy_symbolic_reachability_options(const pb
   return o;
 }
 
-inline data::data_specification lazy_symbolic_rewriter_data_specification(const pbes& p,
+// The merged lazy rewriter data specification and the symbols it will rewrite.
+struct lazy_symbolic_rewriter_setup
+{
+  data::data_specification data;
+  std::set<data::function_symbol> function_symbols;
+};
+
+inline lazy_symbolic_rewriter_setup make_lazy_symbolic_rewriter_setup(const pbes& p,
   const pbescegps_options& options,
   const symbolic_reachability_options& reach_options)
 {
@@ -168,8 +195,15 @@ inline data::data_specification lazy_symbolic_rewriter_data_specification(const 
   {
     srf = split_conditions(srf, reach_options.split_conditions);
   }
-  return data::merge_data_specifications(srf.data(),
-    construct_propositional_variable_data_specification(srf, "PropositionalVariable"));
+
+  // Include both the original and the transformed SRF symbols.
+  std::set<data::function_symbol> function_symbols = find_function_symbols(p);
+  const std::set<data::function_symbol> srf_symbols = find_function_symbols(srf.to_pbes());
+  function_symbols.insert(srf_symbols.begin(), srf_symbols.end());
+
+  return {.data = data::merge_data_specifications(srf.data(),
+            construct_propositional_variable_data_specification(srf, "PropositionalVariable")),
+    .function_symbols = std::move(function_symbols)};
 }
 #endif
 
@@ -186,7 +220,7 @@ private:
 
   // Shared data rewriter, created once from the data specification and reused throughout the tool
 #ifdef MCRL2_ENABLE_SYLVAN
-  std::optional<data::data_specification> m_datar_spec;
+  std::optional<lazy_symbolic_rewriter_setup> m_lazy_rewriter_setup;
 #endif
   std::optional<data::rewriter> m_datar;
 
@@ -225,7 +259,11 @@ public:
   // refinement loop (see run_cegps_algorithm).
   void initialize(const pbes& p, const pbescegps_options& options)
   {
-    m_datar.emplace(p.data(), options.rewrite_strategy);
+    m_datar.emplace(construct_cegps_rewriter(p.data(),
+      options.rewrite_strategy,
+      find_function_symbols(p),
+      p.global_variables(),
+      options.remove_unused_rewrite_rules));
   }
 
   // Initializes with an existing data rewriter, so it need not be rebuilt.
@@ -1060,18 +1098,35 @@ public:
     }
 #endif
 
+    // Instantiate globals once, before the rewriter, as the solving paths do.
+    const std::size_t global_variable_count = p.global_variables().size();
+    pbes_system::detail::instantiate_global_variables(p);
+    if (global_variable_count > 0)
+    {
+      mCRL2log(log::log_level_t::verbose) << "Instantiated " << global_variable_count
+                                          << " global variables before constructing the shared rewriter." << std::endl;
+    }
+
     m_datar.reset();
 #ifdef MCRL2_ENABLE_SYLVAN
-    m_datar_spec.reset();
+    m_lazy_rewriter_setup.reset();
     if (options.solve_symbolic_lazy && lazy_reach_options.rewrite_strategy == options.rewrite_strategy)
     {
-      m_datar_spec.emplace(lazy_symbolic_rewriter_data_specification(p, options, lazy_reach_options));
-      m_datar.emplace(*m_datar_spec, options.rewrite_strategy);
+      m_lazy_rewriter_setup.emplace(make_lazy_symbolic_rewriter_setup(p, options, lazy_reach_options));
+      m_datar.emplace(construct_cegps_rewriter(m_lazy_rewriter_setup->data,
+        options.rewrite_strategy,
+        m_lazy_rewriter_setup->function_symbols,
+        p.global_variables(),
+        options.remove_unused_rewrite_rules));
     }
     else
 #endif
     {
-      m_datar.emplace(p.data(), options.rewrite_strategy);
+      m_datar.emplace(construct_cegps_rewriter(p.data(),
+        options.rewrite_strategy,
+        find_function_symbols(p),
+        p.global_variables(),
+        options.remove_unused_rewrite_rules));
     }
 #ifdef MCRL2_ENABLE_SYLVAN
     const data::rewriter* lazy_shared_rewriter

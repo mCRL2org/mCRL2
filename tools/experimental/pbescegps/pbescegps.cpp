@@ -115,6 +115,7 @@ protected:
     m_options.solve_symbolic_lazy = parser.has_option("symbolic-structure-graph-lazy");
     m_options.stategraph = parser.has_option("stategraph");
     m_options.no_constelm = parser.has_option("no-constelm");
+    m_options.remove_unused_rewrite_rules = !parser.has_option("no-remove-unused-rewrite-rules");
     m_options.solve_symbolic_args = parser.option_argument_as<std::string>("solve-symbolic-args");
     if (parser.has_option("long-strategy"))
     {
@@ -147,6 +148,9 @@ protected:
     desc.add_hidden_option("no-constelm",
       "Do not apply constelm to the under- and overapproximations. Pareto elimination (parelm) is still applied. "
       "This is a debugging option.");
+    desc.add_hidden_option("no-remove-unused-rewrite-rules",
+      "Do not remove unused rewrite rules. This is a debugging option.",
+      'u');
     desc.add_option("optimization",
       utilities::make_enum_argument<int>("STRATEGY")
         .add_value_desc(0, "No on-the-fly solving is applied", true)

@@ -110,6 +110,7 @@ inline std::istream& operator>>(std::istream& is, var_choice_strategy& strategy)
 struct pbescegps_options
 {
   data::rewrite_strategy rewrite_strategy = data::rewrite_strategy::jitty;
+  bool remove_unused_rewrite_rules = true;
   partial_solve_strategy optimization = partial_solve_strategy::propagate_solved_equations_using_substitution;
   bool init_control_flow = false;
   bool solve_symbolic = false;
@@ -133,6 +134,7 @@ struct pbescegps_options
 inline std::ostream& operator<<(std::ostream& out, const pbescegps_options& options)
 {
   out << "rewrite-strategy = " << options.rewrite_strategy << std::endl;
+  out << "remove-unused-rewrite-rules = " << std::boolalpha << options.remove_unused_rewrite_rules << std::endl;
   out << "optimization = " << static_cast<int>(options.optimization) << std::endl;
   out << "init-cfp = " << std::boolalpha << options.init_control_flow << std::endl;
   out << "solve-symbolic = " << std::boolalpha << options.solve_symbolic << std::endl;

@@ -80,6 +80,87 @@ BOOST_AUTO_TEST_CASE(test_round_timing_format)
   BOOST_CHECK_EQUAL(format_round_timing(10, 12.3456), "round 10 took 12.346s");
 }
 
+// Deterministic check that the rewriter prunes unused data equations.
+BOOST_AUTO_TEST_CASE(test_used_data_equation_selector_prunes_unused_equations)
+{
+  const std::string data_text = "sort S = struct c1 | c2;\n"
+                                "map used: S -> Bool;\n"
+                                "    unused: S -> Bool;\n"
+                                "eqn used(c1) = true;\n"
+                                "    used(c2) = false;\n"
+                                "    unused(c1) = true;\n"
+                                "    unused(c2) = true;\n";
+
+  const data::data_specification specification = data::parse_data_specification(data_text);
+
+  std::set<data::function_symbol> context;
+  for (const data::function_symbol& mapping: specification.user_defined_mappings())
+  {
+    if (std::string(mapping.name()) == "used")
+    {
+      context.insert(mapping);
+    }
+  }
+  BOOST_REQUIRE_EQUAL(context.size(), 1u);
+
+  const data::used_data_equation_selector selector
+    = data::used_data_equation_selector(specification, context, std::set<data::variable>(), false);
+
+  std::size_t used_equations = 0;
+  std::size_t unused_equations = 0;
+  for (const data::data_equation& equation: specification.user_defined_equations())
+  {
+    BOOST_REQUIRE(data::is_application(equation.lhs()));
+    const data::data_expression& head = atermpp::down_cast<data::application>(equation.lhs()).head();
+    BOOST_REQUIRE(data::is_function_symbol(head));
+    const std::string name = atermpp::down_cast<data::function_symbol>(head).name();
+    if (name == "used")
+    {
+      BOOST_CHECK(selector(equation));
+      ++used_equations;
+    }
+    else if (name == "unused")
+    {
+      BOOST_CHECK(!selector(equation));
+      ++unused_equations;
+    }
+  }
+  BOOST_CHECK_EQUAL(used_equations, 2u);
+  BOOST_CHECK_EQUAL(unused_equations, 2u);
+
+  // The pruned rewriter cannot reduce an unused mapping.
+  const data::data_expression used_term = data::parse_data_expression("used(c1)", specification);
+  const data::data_expression unused_term = data::parse_data_expression("unused(c1)", specification);
+
+  const data::rewriter pruned
+    = construct_cegps_rewriter(specification, data::rewrite_strategy::jitty, context, std::set<data::variable>(), true);
+  const data::rewriter unrestricted = construct_cegps_rewriter(specification,
+    data::rewrite_strategy::jitty,
+    context,
+    std::set<data::variable>(),
+    false);
+
+  BOOST_CHECK(pruned(used_term) == data::sort_bool::true_());
+  BOOST_CHECK(pruned(unused_term) == unused_term);
+  BOOST_CHECK(unrestricted(unused_term) == data::sort_bool::true_());
+}
+
+// Globals are instantiated before the shared rewriter is built.
+BOOST_AUTO_TEST_CASE(test_global_variables_are_instantiated_before_rewriting)
+{
+  pbes p = txt2pbes("glob b: Bool;\n"
+                    "pbes\n"
+                    "nu X = val(b) || X;\n"
+                    "init X;\n",
+    false);
+  BOOST_REQUIRE_EQUAL(p.global_variables().size(), 1u);
+
+  abstract_param_state state;
+  pbescegps_iterator iterator;
+  BOOST_CHECK(iterator.run_cegps_algorithm(p, default_options(), state));
+  BOOST_CHECK(p.global_variables().empty());
+}
+
 namespace
 {
 // Receives the messages that are written through the mCRL2 logger, so that a
@@ -912,6 +993,10 @@ BOOST_AUTO_TEST_CASE(test_lazy_symbolic_reachability_options)
   // The enumeration limit is process-global, so it must be set on pbescegps itself.
   opts.solve_symbolic_args = "-Q0";
   BOOST_CHECK_THROW(lazy_symbolic_reachability_options(opts), mcrl2::runtime_error);
+
+  // The rewriter is shared in-process and built by pbescegps itself.
+  opts.solve_symbolic_args = "-u";
+  BOOST_CHECK_THROW(lazy_symbolic_reachability_options(opts), mcrl2::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(test_lazy_shared_rewriter_data_specification)
@@ -924,7 +1009,7 @@ BOOST_AUTO_TEST_CASE(test_lazy_shared_rewriter_data_specification)
     options.solve_symbolic_lazy = true;
     options.var_choice = var_choice;
     const symbolic_reachability_options reach_options = lazy_symbolic_reachability_options(options);
-    const data::data_specification data_spec = lazy_symbolic_rewriter_data_specification(p, options, reach_options);
+    const data::data_specification data_spec = make_lazy_symbolic_rewriter_setup(p, options, reach_options).data;
     const data::basic_sort propvar_sort("PropositionalVariable");
     const data::function_symbol y("Y", propvar_sort);
     const data::rewriter rewriter(data_spec, data::rewrite_strategy::jitty);

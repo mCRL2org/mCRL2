@@ -483,6 +483,9 @@ inline pbessolvesymbolic_settings parse_solve_symbolic_args(const std::string& a
       unsupported_option{.option = "qlimit",
         .reason = "the enumeration limit is global in-process and would also affect abstraction and "
                   "refinement; use the -Q/--qlimit option of pbescegps itself"},
+      unsupported_option{.option = "no-remove-unused-rewrite-rules",
+        .reason = "the rewriter is shared in-process and built by pbescegps; use the "
+                  "-u/--no-remove-unused-rewrite-rules option of pbescegps itself"},
     };
     for (const unsupported_option& u: unsupported)
     {
