@@ -196,7 +196,8 @@ class used_data_equation_selector
 /// \return A data specification with the same sorts, aliases and constructors, and only the used mappings and equations.
 inline data_specification prune_data_specification(const data_specification& data_spec,
     const std::set<function_symbol>& function_symbols,
-    const std::set<variable>& global_variables)
+    const std::set<variable>& global_variables,
+    const bool keep_system_defined_sorts = false)
 {
   used_data_equation_selector used_selector(data_spec, function_symbols, global_variables, false);
 
@@ -219,11 +220,21 @@ inline data_specification prune_data_specification(const data_specification& dat
     }
   }
 
-  return data_specification(data_spec.user_defined_sorts(),
+  data_specification result(data_spec.user_defined_sorts(),
       data_spec.user_defined_aliases(),
       data_spec.user_defined_constructors(),
       mappings,
       equations);
+
+  if (keep_system_defined_sorts)
+  {
+    for (const sort_expression& sort: data_spec.sorts())
+    {
+      result.add_system_defined_sort(sort);
+    }
+  }
+
+  return result;
 }
 
 } // namespace mcrl2::data

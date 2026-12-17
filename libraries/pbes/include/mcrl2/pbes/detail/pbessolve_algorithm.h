@@ -501,26 +501,7 @@ class pbessolve_tool
     }
     else
     {
-      if (m_short_strategy == 0)
-      {
-        options.optimization = partial_solve_strategy::propagate_solved_equations_using_substitution;
-      }
-      else if (m_short_strategy == 1)
-      {
-        options.optimization = partial_solve_strategy::propagate_solved_equations_using_attractor;
-      }
-      else if (m_short_strategy == 2)
-      {
-        options.optimization = partial_solve_strategy::detect_winning_loops_using_fatal_attractor;
-      }
-      else if (m_short_strategy == 3)
-      {
-        options.optimization = partial_solve_strategy::solve_subgames_using_fatal_attractor_original;
-      }
-      else if (m_short_strategy == 4)
-      {
-        options.optimization = partial_solve_strategy::solve_subgames_using_solver;
-      }
+      options.optimization = partial_solve_strategy_from_short(m_short_strategy);
     }
     
     bool has_counter_example = detail::has_counter_example_information(pbesspec);

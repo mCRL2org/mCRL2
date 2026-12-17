@@ -21,6 +21,7 @@
 #include "mcrl2/data/data_expression.h"
 #include "mcrl2/data/rewrite_strategy.h"
 #include "mcrl2/data/rewriter.h"
+#include "mcrl2/data/selection.h"
 #include "mcrl2/data/standard_utility.h"
 #include "mcrl2/data/variable.h"
 #include "mcrl2/pbes/algorithms.h"
@@ -35,6 +36,7 @@
 #include "mcrl2/pbes/detail/stategraph_local_algorithm.h"
 #include "mcrl2/pbes/detail/stategraph_local_reset_variables.h"
 #include "mcrl2/pbes/detail/stategraph_pbes.h"
+#include "mcrl2/pbes/find.h"
 #include "mcrl2/pbes/io.h"
 #include "mcrl2/pbes/parelm.h"
 #include "mcrl2/pbes/pbes_equation.h"
@@ -43,12 +45,16 @@
 #include "mcrl2/pbes/pbesinst_structure_graph2.h"
 #include "mcrl2/pbes/propositional_variable.h"
 #include "mcrl2/pbes/rewrite.h"
+#include "mcrl2/pbes/rewriters/dataspec_prune_rewriter.h"
 #include <algorithm>
+#include <chrono>
 #include <deque>
 #include <iterator>
 #include <ostream>
 #ifdef MCRL2_ENABLE_SYLVAN
+#include "mcrl2/pbes/detail/lazy_symbolic_refinement_graph.h"
 #include "mcrl2/pbes/pbesreach.h"
+#include "mcrl2/pbes/tools/pbessolvesymbolic_options.h"
 #include "mcrl2/pbes/tools/pbesstategraph_options.h"
 #endif
 #include "mcrl2/pbes/pbessolve_options.h"
@@ -60,19 +66,24 @@
 #include "mcrl2/utilities/exception.h"
 #include "mcrl2/utilities/execution_timer.h"
 #include "mcrl2/utilities/logger.h"
+#include "mcrl2/utilities/stopwatch.h"
 #include <atomic>
 #include <boost/asio.hpp>
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/read_until.hpp>
 #include <boost/container/flat_map.hpp>
+#include <boost/filesystem.hpp>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <vector>
 
 namespace mcrl2::pbes_system
@@ -88,6 +99,114 @@ inline std::string structure_graph_temp_path()
     .string();
 }
 
+// Controls whether solve() writes its YAML timing block to std::cerr. The CEGPS
+// refinement loop reports single-line timings instead and switches the block off;
+// direct callers such as pbesfindabs keep the default.
+enum class solve_timing
+{
+  report,
+  suppress
+};
+
+// Measurements of a single under- or over-approximation solve.
+struct approximation_timing
+{
+  bool cached = false;
+  double seconds = 0.0;
+};
+
+// Single-line timing messages of the CEGPS refinement loop. These are kept as free
+// functions so that their exact text can be unit-tested.
+inline std::string format_approximation_timing(const std::string& phase, double seconds, bool cached = false)
+{
+  std::ostringstream out;
+  out << phase << " took " << std::fixed << std::setprecision(3) << seconds << "s";
+  if (cached)
+    out << " (cached)";
+  return out.str();
+}
+
+inline std::string format_round_timing(std::size_t round, double seconds)
+{
+  std::ostringstream out;
+  out << "round " << round << " took " << std::fixed << std::setprecision(3) << seconds << "s";
+  return out.str();
+}
+
+// Shared rewriter; with pruning enabled only the equations reachable from the
+// PBES are compiled. Global variables compensate for symbols that instantiating
+// free variables may introduce.
+inline data::rewriter construct_cegps_rewriter(const data::data_specification& data,
+  data::rewrite_strategy strategy,
+  const std::set<data::function_symbol>& function_symbols,
+  const std::set<data::variable>& global_variables,
+  bool remove_unused_rewrite_rules)
+{
+  if (!remove_unused_rewrite_rules)
+  {
+    return data::rewriter(data, strategy);
+  }
+  return data::rewriter(data,
+    data::used_data_equation_selector(data, function_symbols, global_variables, false),
+    strategy);
+}
+
+#ifdef MCRL2_ENABLE_SYLVAN
+// Maps the tool options, including --solve-symbolic-args, onto the in-process symbolic
+// reachability options.
+inline symbolic_reachability_options lazy_symbolic_reachability_options(const pbescegps_options& options)
+{
+  const pbessolvesymbolic_settings settings
+    = parse_solve_symbolic_args(options.solve_symbolic_args, options.rewrite_strategy);
+  symbolic_reachability_options o = settings.reach;
+  o.compute_strategy = true;
+  if (o.solve_strategy == 5 || o.solve_strategy == 6)
+  {
+    // Fatal attractor partial solving does not provide the strategy refinement needs.
+    mCRL2log(log::log_level_t::warning)
+      << "Warning: Cannot use partial solving using fatal attractor solving (solve strategies 5 "
+         "and 6) with --symbolic-structure-graph-lazy, using solving strategy 0 instead."
+      << std::endl;
+    o.solve_strategy = 0;
+  }
+  return o;
+}
+
+// The merged lazy rewriter data specification and the symbols it will rewrite.
+struct lazy_symbolic_rewriter_setup
+{
+  data::data_specification data;
+  std::set<data::function_symbol> function_symbols;
+};
+
+inline lazy_symbolic_rewriter_setup make_lazy_symbolic_rewriter_setup(const pbes& p,
+  const pbescegps_options& options,
+  const symbolic_reachability_options& reach_options)
+{
+  pbes symbolic_source = p;
+  if (needs_ruling_relation(options))
+  {
+    algorithms::normalize(symbolic_source);
+    symbolic_source = pbes2srf(symbolic_source, true).to_pbes();
+    algorithms::normalize(symbolic_source);
+  }
+  srf_pbes srf = detail::make_srf_pbes(symbolic_source, reach_options);
+  if (reach_options.split_conditions > 0)
+  {
+    srf = split_conditions(srf, reach_options.split_conditions);
+  }
+
+  // Include both the original and the transformed SRF symbols.
+  std::set<data::function_symbol> function_symbols = find_function_symbols(p);
+  const std::set<data::function_symbol> srf_symbols = find_function_symbols(srf.to_pbes());
+  function_symbols.insert(srf_symbols.begin(), srf_symbols.end());
+
+  return {.data = data::merge_data_specifications(srf.data(),
+            construct_propositional_variable_data_specification(srf, "PropositionalVariable")),
+    .function_symbols = std::move(function_symbols)};
+}
+#endif
+
 struct pbescegps_iterator
 {
 private:
@@ -100,15 +219,26 @@ private:
   std::map<core::identifier_string, std::map<data::variable, std::size_t>> m_var_count_cache;
 
   // Shared data rewriter, created once from the data specification and reused throughout the tool
+#ifdef MCRL2_ENABLE_SYLVAN
+  std::optional<lazy_symbolic_rewriter_setup> m_lazy_rewriter_setup;
+#endif
   std::optional<data::rewriter> m_datar;
 
-  // Cache of approximation results, keyed by the parameters remaining in each equation
-  // after simplification (constelm/parelm) together with the approximation type.
-  // If the same set of parameters remains again, the result and structure graph are
-  // reused without solving.
-  std::map<std::pair<std::map<core::identifier_string, std::set<data::variable>>, bool>,
-    std::pair<bool, structure_graph>>
-    m_solution_cache;
+  // Cache of approximation results, keyed by the ordered parameters remaining in
+  // each equation after simplification (constelm/parelm) together with the
+  // approximation type. Structure graph PVI arguments use this parameter order,
+  // so equations with the same parameter set in a different order are distinct.
+  using solution_cache_key = std::pair<std::map<core::identifier_string, std::vector<data::variable>>, bool>;
+  std::map<solution_cache_key, std::pair<bool, structure_graph>> m_solution_cache;
+#ifdef MCRL2_ENABLE_SYLVAN
+  struct lazy_solution_cache_entry
+  {
+    solution_cache_key key;
+    std::shared_ptr<detail::symbolic_approximation> solver;
+  };
+  std::optional<lazy_solution_cache_entry> m_lazy_under_cache;
+  std::optional<lazy_solution_cache_entry> m_lazy_over_cache;
+#endif
 
   // Ruling relation: m_ruling_relation.ruled_by[X][dₘ] = { dⱼ | dⱼ ≽ dₘ in equation X },
   // with the tree sizes (number of (transitively) ruled parameters) per equation cached in
@@ -129,7 +259,11 @@ public:
   // refinement loop (see run_cegps_algorithm).
   void initialize(const pbes& p, const pbescegps_options& options)
   {
-    m_datar.emplace(p.data(), options.rewrite_strategy);
+    m_datar.emplace(construct_cegps_rewriter(p.data(),
+      options.rewrite_strategy,
+      find_function_symbols(p),
+      p.global_variables(),
+      options.remove_unused_rewrite_rules));
   }
 
   // Initializes with an existing data rewriter, so it need not be rebuilt.
@@ -144,14 +278,12 @@ public:
     return *m_datar;
   }
 
-  std::pair<bool, structure_graph> solve(const pbes& p, pbescegps_options options)
+  std::pair<bool, structure_graph> solve(const pbes& p,
+    pbescegps_options options,
+    solve_timing timing = solve_timing::report)
   {
     pbes p_copy(p);
     utilities::execution_timer timer;
-    // The solving algorithms print enormous amounts of trace and debug output.
-    // Cap the reporting level of this thread at verbose during the solve; the
-    // scoped level does not affect other threads and is restored (also when an
-    // exception is thrown) when the solver is done.
     std::optional<mcrl2::log::scoped_reporting_level> reporting_level_scope;
     if (mcrl2::log::logger::get_reporting_level() > mcrl2::log::log_level_t::verbose)
     {
@@ -203,15 +335,16 @@ public:
         if (std::filesystem::exists(structure_graph_path))
         {
           m_solved_graph = load_structure_graph(structure_graph_path);
-          mCRL2log(log::log_level_t::verbose) << "Loaded symbolic structure graph with " << m_solved_graph.extent() << " vertices"
-                                 << std::endl;
+          mCRL2log(log::log_level_t::verbose)
+            << "Loaded symbolic structure graph with " << m_solved_graph.extent() << " vertices" << std::endl;
           mCRL2log(log::log_level_t::debug) << "Symbolic structure graph:" << std::endl << m_solved_graph << std::endl;
         }
         else
         {
-          mCRL2log(log::log_level_t::warning) << "The symbolic solver did not produce a structure graph; refinement will fall back "
-                                    "to random selection."
-                                 << std::endl;
+          mCRL2log(log::log_level_t::warning)
+            << "The symbolic solver did not produce a structure graph; refinement will fall back "
+               "to random selection."
+            << std::endl;
         }
         std::filesystem::remove(structure_graph_path);
       }
@@ -226,6 +359,8 @@ public:
     {
       pbessolve_options options2;
       options2.rewrite_strategy = options.rewrite_strategy;
+      options2.replace_constants_by_variables = true;
+      options2.remove_unused_rewrite_rules = true;
       options2.optimization = options.optimization;
       options2.number_of_threads = options.number_of_threads;
 
@@ -243,19 +378,23 @@ public:
 
       // Solve the structure graph
       result = solve_structure_graph(m_solved_graph);
-      mCRL2log(log::log_level_t::verbose) << "Structure graph solver returned " << (result ? "TRUE" : "FALSE") << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "Structure graph solver returned " << (result ? "TRUE" : "FALSE") << " ("
+                                          << m_solved_graph.extent() << " vertices)" << std::endl;
     }
     timer.finish("solving approximation");
-    if (mcrl2::log::mCRL2logEnabled(log::log_level_t::verbose))
+    if (timing == solve_timing::report && mcrl2::log::mCRL2logEnabled(log::log_level_t::verbose))
     {
       timer.report();
     }
+    reporting_level_scope.reset();
     return {result, m_solved_graph};
   }
 
   // Solves the underapproximated PBES using structure graph solving
-  std::pair<bool, structure_graph>
-  solve_approximation(const pbes& p, pbescegps_options options, const bool& is_overapproximation)
+  std::pair<bool, structure_graph> solve_approximation(const pbes& p,
+    pbescegps_options options,
+    const bool& is_overapproximation,
+    solve_timing timing = solve_timing::report)
   {
     data::mutable_map_substitution<> sigma;
     pbes p_copy(p);
@@ -264,9 +403,9 @@ public:
 
     try
     {
-      mCRL2log(log::log_level_t::verbose) << "Solving " << (is_overapproximation ? "over" : "under") << "approximated PBES"
-                             << std::endl;
-      return solve(p_copy, options);
+      mCRL2log(log::log_level_t::verbose)
+        << "Solving " << (is_overapproximation ? "over" : "under") << "approximated PBES" << std::endl;
+      return solve(p_copy, options, timing);
     }
     catch (const std::exception& e)
     {
@@ -274,15 +413,15 @@ public:
     }
   }
 
-  // Computes, for each equation of the simplified PBES, the parameters that remain
-  // after simplification (constelm/parelm). These determine the effective abstraction
-  // state, so they are used as the cache key.
-  std::map<core::identifier_string, std::set<data::variable>> compute_remaining_parameters(const pbes& simplified)
+  // Computes, for each equation of the simplified PBES, the ordered parameters
+  // that remain after simplification (constelm/parelm). These determine the
+  // effective abstraction state and the argument order of structure graph PVIs.
+  std::map<core::identifier_string, std::vector<data::variable>> compute_remaining_parameters(const pbes& simplified)
   {
-    std::map<core::identifier_string, std::set<data::variable>> remaining_parameters;
+    std::map<core::identifier_string, std::vector<data::variable>> remaining_parameters;
     for (const pbes_equation& eq: simplified.equations())
     {
-      remaining_parameters[eq.variable().name()] = as_set(eq.variable().parameters());
+      remaining_parameters[eq.variable().name()] = as_vector(eq.variable().parameters());
     }
     return remaining_parameters;
   }
@@ -290,37 +429,83 @@ public:
   // Solves an under- or over-approximation of the PBES, reusing a previously cached
   // result and structure graph when the same set of equation parameters remains
   // after simplification.
-  bool solve_approximation_cached(const pbes& p,
+  std::pair<bool, approximation_timing> solve_approximation_cached(const pbes& p,
     abstract_param_state& state,
     bool is_overapproximation,
     const pbescegps_options& options,
-    structure_graph& graph)
+    structure_graph& graph,
+    solve_timing timing = solve_timing::report)
   {
+    stopwatch timer;
     pbes p_approx = apply_abstraction_to_pbes(p, state, is_overapproximation, options);
-    std::map<core::identifier_string, std::set<data::variable>> remaining_parameters
+
+    std::map<core::identifier_string, std::vector<data::variable>> remaining_parameters
       = compute_remaining_parameters(p_approx);
 
     auto key = std::make_pair(remaining_parameters, is_overapproximation);
-    auto cached = m_solution_cache.find(key);
-    if (cached != m_solution_cache.end())
+    if (options.use_solution_cache)
     {
-      mCRL2log(log::log_level_t::verbose) << "Using cached " << (is_overapproximation ? "over" : "under")
-                             << "-approximation with result: " << (cached->second.first ? "TRUE" : "FALSE")
-                             << std::endl;
-      mCRL2log(log::log_level_t::verbose) << "Remaining parameters:" << std::endl;
-      for (const auto& [eq_name, variables]: remaining_parameters)
+      auto cached_entry = m_solution_cache.find(key);
+      if (cached_entry != m_solution_cache.end())
       {
-        mCRL2log(log::log_level_t::verbose) << "  " << eq_name << ": " << core::detail::print_list(variables) << std::endl;
+        mCRL2log(log::log_level_t::verbose)
+          << "Using cached " << (is_overapproximation ? "over" : "under")
+          << "-approximation with result: " << (cached_entry->second.first ? "TRUE" : "FALSE") << std::endl;
+        mCRL2log(log::log_level_t::verbose) << "Remaining parameters:" << std::endl;
+        for (const auto& [eq_name, variables]: remaining_parameters)
+        {
+          mCRL2log(log::log_level_t::verbose)
+            << "  " << eq_name << ": " << core::detail::print_list(variables) << std::endl;
+        }
+        graph = cached_entry->second.second;
+        return {cached_entry->second.first, approximation_timing{true, timer.seconds()}};
       }
-      graph = cached->second.second;
-      return cached->second.first;
     }
 
-    auto [result, solved_graph] = solve_approximation(p_approx, options, is_overapproximation);
+    auto [result, solved_graph] = solve_approximation(p_approx, options, is_overapproximation, timing);
     graph = solved_graph;
-    m_solution_cache[key] = {result, solved_graph};
-    return result;
+    if (options.use_solution_cache)
+    {
+      m_solution_cache[key] = {result, solved_graph};
+    }
+    return {result, approximation_timing{false, timer.seconds()}};
   }
+
+#ifdef MCRL2_ENABLE_SYLVAN
+  std::pair<std::shared_ptr<detail::symbolic_approximation>, approximation_timing>
+  solve_approximation_lazy_cached(const pbes& p,
+    abstract_param_state& state,
+    bool is_overapproximation,
+    const pbescegps_options& options,
+    const symbolic_reachability_options& reach_options,
+    const data::rewriter* shared_rewriter)
+  {
+    stopwatch timer;
+    pbes p_approx = apply_abstraction_to_pbes(p, state, is_overapproximation, options);
+    const solution_cache_key key = {compute_remaining_parameters(p_approx), is_overapproximation};
+    std::optional<lazy_solution_cache_entry>& slot = is_overapproximation ? m_lazy_over_cache : m_lazy_under_cache;
+    if (options.use_solution_cache && slot.has_value() && slot->key == key)
+    {
+      mCRL2log(log::log_level_t::verbose)
+        << "Using cached " << (is_overapproximation ? "over" : "under")
+        << "-approximation with result: " << (slot->solver->result() ? "TRUE" : "FALSE") << std::endl;
+      mCRL2log(log::log_level_t::verbose) << "Remaining parameters:" << std::endl;
+      for (const auto& [eq_name, variables]: key.first)
+      {
+        mCRL2log(log::log_level_t::verbose)
+          << "  " << eq_name << ": " << core::detail::print_list(variables) << std::endl;
+      }
+      return {slot->solver, approximation_timing{true, timer.seconds()}};
+    }
+
+    auto solver = std::make_shared<detail::symbolic_approximation>(p_approx, reach_options, shared_rewriter);
+    if (options.use_solution_cache)
+    {
+      slot = lazy_solution_cache_entry{.key = key, .solver = solver};
+    }
+    return {solver, approximation_timing{false, timer.seconds()}};
+  }
+#endif
 
   // Collects all parameters W = decl(E) from a PBES
   // This gathers all data variables that appear in PBES equations
@@ -419,8 +604,6 @@ public:
       }
     }
 
-    mCRL2log(log::log_level_t::trace) << pp(result) << std::endl;
-
     // Rewrite expressions for simplification
     simplify_data_rewriter<data::rewriter> pbesr(*m_datar);
     pbes_rewrite(result, pbesr);
@@ -431,7 +614,8 @@ public:
     }
     pbes_system::parelm(result, false);
     pbes_constelm_algorithm<data::rewriter, simplify_data_rewriter<data::rewriter>> constelm_algo(*m_datar, pbesr);
-    constelm_algo.run(result);
+    if (!options.no_constelm)
+      constelm_algo.run(result);
     pbes_rewrite(result, pbesr);
     pbes_system::parelm(result, false);
     pbes_rewrite(result, pbesr);
@@ -442,13 +626,13 @@ public:
       algo.run();
       result = algo.result();
 
-      constelm_algo.run(result);
+      if (!options.no_constelm)
+        constelm_algo.run(result);
     }
     reporting_level_scope.reset();
-
     mCRL2log(log::log_level_t::trace) << pp(result) << std::endl;
 
-    return result;
+    return dataspec_prune_rewriter(true)(result);
   }
 
   // Helper: Calculate non-Control Flow Parameters (CFP) per equation
@@ -568,10 +752,11 @@ public:
       {
         if (state.W[eq_name].contains(v))
         {
-          mCRL2log(log::log_level_t::verbose) << "Not abstracting parameter " << v << " of equation " << eq_name
-                                 << " because it occurs in the guard of a predicate variable instance in the "
-                                    "scope of an infinite quantifier."
-                                 << std::endl;
+          mCRL2log(log::log_level_t::verbose)
+            << "Not abstracting parameter " << v << " of equation " << eq_name
+            << " because it occurs in the guard of a predicate variable instance in the "
+               "scope of an infinite quantifier."
+            << std::endl;
           state.remove_abstracted_variable(p, eq_name, v);
         }
       }
@@ -593,26 +778,27 @@ public:
         for (const propositional_variable_instantiation& pvi: pvis)
         {
           std::size_t i = 0;
-          mCRL2log(log::log_level_t::trace) << "Data-closed: eq " << eq.variable().name() << " pvi " << pvi
-                               << " has abstracted parameters at indices "
-                               << core::detail::print_list(state.I.at(pvi.name())) << " with "
-                               << core::detail::print_list(state.W.at(pvi.name())) << std::endl;
+          mCRL2log(log::log_level_t::trace)
+            << "Data-closed: eq " << eq.variable().name() << " pvi " << pvi << " has abstracted parameters at indices "
+            << core::detail::print_list(state.I.at(pvi.name())) << " with "
+            << core::detail::print_list(state.W.at(pvi.name())) << std::endl;
           for (const auto& pvi_param: pvi.parameters())
           {
             // Check for the terms that we want to instantiate
             if (!contains(state.I.at(pvi.name()), i))
             {
               std::set<data::variable> free_vars = find_free_variables(pvi_param);
-              mCRL2log(log::log_level_t::trace) << "Data-closed: free_vars " << core::detail::print_list(free_vars) << " in \""
-                                   << pp(pvi_param) << "\" due to " << pp(pvi) << std::endl;
+              mCRL2log(log::log_level_t::trace) << "Data-closed: free_vars " << core::detail::print_list(free_vars)
+                                                << " in \"" << pp(pvi_param) << "\" due to " << pp(pvi) << std::endl;
               for (const data::variable& v: free_vars)
               {
                 if (contains(state.W[eq.variable().name()], v)
                     && std::find(global_variables.begin(), global_variables.end(), v) == global_variables.end())
                 {
-                  mCRL2log(log::log_level_t::debug) << "Data-closed: concrete param " << pp(v)
-                                       << " in W=" << core::detail::print_list(state.W[eq.variable().name()])
-                                       << " of equation " << pvi.name() << " due to " << pp(pvi) << std::endl;
+                  mCRL2log(log::log_level_t::debug)
+                    << "Data-closed: concrete param " << pp(v)
+                    << " in W=" << core::detail::print_list(state.W[eq.variable().name()]) << " of equation "
+                    << pvi.name() << " due to " << pp(pvi) << std::endl;
                   // Find the parameter with the same index
                   bool found = false;
                   for (const auto& param: eq.variable().parameters())
@@ -630,8 +816,9 @@ public:
                     throw mcrl2::runtime_error("Data-closed: Could not find parameter " + pp(v.name()) + " in equation "
                                                + pp(eq.variable().name()));
                   }
-                  mCRL2log(log::log_level_t::debug) << "Data-closed: Updated W="
-                                       << core::detail::print_list(state.W[eq.variable().name()]) << std::endl;
+                  mCRL2log(log::log_level_t::debug)
+                    << "Data-closed: Updated W=" << core::detail::print_list(state.W[eq.variable().name()])
+                    << std::endl;
                 }
               }
             }
@@ -655,9 +842,9 @@ public:
   // direction with more transition occurrences is kept. Longer cycles are broken
   // afterwards by removing the edge ruling the most dominant node of the cycle,
   // so the final relation is a strict order (DAG).
-  void compute_ruling_relation(const pbes& p)
+  void compute_ruling_relation(const pbes& p, const double minimum_ruling_strength)
   {
-    m_ruling_relation = pbes_system::compute_ruling_relation(p, *m_datar);
+    m_ruling_relation = pbes_system::compute_ruling_relation(p, *m_datar, minimum_ruling_strength);
   }
 
   // Enforces the order-ideal invariant: abstracted gate → abstracted data.
@@ -706,7 +893,8 @@ public:
       }
 
       state.remove_abstracted_variable(p, eq_name, d_j);
-      mCRL2log(log::log_level_t::debug) << "Rules ideal: un-abstracted " << d_j.name() << " from " << eq_name << std::endl;
+      mCRL2log(log::log_level_t::debug) << "Rules ideal: un-abstracted " << d_j.name() << " from " << eq_name
+                                        << std::endl;
 
       // dⱼ is now concrete — its rulers must be concrete too.
       auto it = m_ruling_relation.ruled_by.find(eq_name);
@@ -750,17 +938,48 @@ public:
   }
 
   // Removes one parameter from one equation's abstraction set
-  void unabstract_one_parameter(const pbes& p, abstract_param_state& state, const pbescegps_options& options)
+  void unabstract_one_parameter(const pbes& p,
+    abstract_param_state& state,
+    const pbescegps_options& options,
+    const std::set<core::identifier_string>& graph_equations,
+    const std::optional<core::identifier_string>& priority_equation)
   {
-    mCRL2log(log::log_level_t::debug) << "Updating parameters for refinement..." << std::endl;
-
-    // First non-empty equation
-    bool found = false;
-    for (auto it = state.W.rbegin(); it != state.W.rend(); it++)
+    mCRL2log(log::log_level_t::verbose)
+      << "Refinement strategy could not select a parameter; falling back to un-abstracting one "
+         "parameter."
+      << std::endl;
+    // Equation order is rank order, so reverse iteration visits the lowest
+    // equations first. Prefer the last equation matched during edge refinement,
+    // then graph equations, then the remaining equations.
+    std::vector<core::identifier_string> candidate_equations;
+    candidate_equations.reserve(p.equations().size());
+    if (priority_equation)
     {
-      if (!it->second.empty())
+      candidate_equations.push_back(*priority_equation);
+    }
+    for (const auto& it: std::ranges::reverse_view(p.equations()))
+    {
+      const core::identifier_string& eq_name = it.variable().name();
+      if (graph_equations.contains(eq_name) && (!priority_equation || eq_name != *priority_equation))
       {
-        core::identifier_string eq_name = it->first;
+        candidate_equations.push_back(eq_name);
+      }
+    }
+    for (const auto& it: std::ranges::reverse_view(p.equations()))
+    {
+      const core::identifier_string& eq_name = it.variable().name();
+      if (!graph_equations.contains(eq_name) && (!priority_equation || eq_name != *priority_equation))
+      {
+        candidate_equations.push_back(eq_name);
+      }
+    }
+
+    bool found = false;
+    for (const core::identifier_string& eq_name: candidate_equations)
+    {
+      auto abstraction_it = state.W.find(eq_name);
+      if (abstraction_it != state.W.end() && !abstraction_it->second.empty())
+      {
         auto eq_opt = detail::find_equation_by_name(p, eq_name);
         if (eq_opt)
         {
@@ -777,14 +996,16 @@ public:
             state.W[eq_name].begin(),
             state.W[eq_name].end(),
             std::inserter(essential_vars, essential_vars.begin()));
-          mCRL2log(log::log_level_t::debug) << "Essential variables: " << eq_name << ": " << essential_vars.size() << " ("
-                               << core::detail::print_list(essential_vars) << ")" << std::endl;
+          mCRL2log(log::log_level_t::debug) << "Essential variables: " << eq_name << ": " << essential_vars.size()
+                                            << " (" << core::detail::print_list(essential_vars) << ")" << std::endl;
 
           if (essential_vars.empty())
           {
             const std::set<data::variable> irrelevant = state.W[eq_name];
             for (const data::variable& var: irrelevant)
             {
+              mCRL2log(log::log_level_t::verbose)
+                << "Un-abstracting " << var.name() << " from " << eq_name << std::endl;
               state.remove_abstracted_variable(p, eq_name, var);
             }
             found = true;
@@ -795,10 +1016,10 @@ public:
 
           if (options.var_choice == var_choice_strategy::all)
           {
-            mCRL2log(log::log_level_t::debug) << "Un-abstracted all parameters " << core::detail::print_list(essential_vars)
-                                 << " from equation " << eq_name << std::endl;
             for (const data::variable& var: essential_vars)
             {
+              mCRL2log(log::log_level_t::verbose)
+                << "Un-abstracting " << var.name() << " from " << eq_name << std::endl;
               state.remove_abstracted_variable(p, eq_name, var);
             }
             found = true;
@@ -833,8 +1054,8 @@ public:
 
           if (selected_var)
           {
-            mCRL2log(log::log_level_t::debug) << "Un-abstracted parameter " << selected_var->name() << " from equation " << eq_name
-                                 << std::endl;
+            mCRL2log(log::log_level_t::verbose)
+              << "Un-abstracting " << selected_var->name() << " from " << eq_name << std::endl;
             state.remove_abstracted_variable(p, eq_name, *selected_var);
             found = true;
             return;
@@ -855,8 +1076,63 @@ public:
 
   bool run_cegps_algorithm(pbes& p, pbescegps_options options, abstract_param_state& final_state)
   {
-    // Create the data rewriter once.
-    m_datar.emplace(p.data(), options.rewrite_strategy);
+    if (!std::isfinite(options.minimum_ruling_strength) || options.minimum_ruling_strength < 0.0
+        || options.minimum_ruling_strength > 100.0)
+    {
+      throw mcrl2::runtime_error("The minimum ruling strength must be between 0 and 100.");
+    }
+
+#ifndef MCRL2_ENABLE_SYLVAN
+    if (options.solve_symbolic_lazy)
+    {
+      throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
+    }
+#endif
+
+#ifdef MCRL2_ENABLE_SYLVAN
+    // Parse --solve-symbolic-args once, up front.
+    symbolic_reachability_options lazy_reach_options;
+    if (options.solve_symbolic_lazy)
+    {
+      lazy_reach_options = lazy_symbolic_reachability_options(options);
+    }
+#endif
+
+    // Instantiate globals once, before the rewriter, as the solving paths do.
+    const std::size_t global_variable_count = p.global_variables().size();
+    pbes_system::detail::instantiate_global_variables(p);
+    if (global_variable_count > 0)
+    {
+      mCRL2log(log::log_level_t::verbose) << "Instantiated " << global_variable_count
+                                          << " global variables before constructing the shared rewriter." << std::endl;
+    }
+
+    m_datar.reset();
+#ifdef MCRL2_ENABLE_SYLVAN
+    m_lazy_rewriter_setup.reset();
+    if (options.solve_symbolic_lazy && lazy_reach_options.rewrite_strategy == options.rewrite_strategy)
+    {
+      m_lazy_rewriter_setup.emplace(make_lazy_symbolic_rewriter_setup(p, options, lazy_reach_options));
+      m_datar.emplace(construct_cegps_rewriter(m_lazy_rewriter_setup->data,
+        options.rewrite_strategy,
+        m_lazy_rewriter_setup->function_symbols,
+        p.global_variables(),
+        options.remove_unused_rewrite_rules));
+    }
+    else
+#endif
+    {
+      m_datar.emplace(construct_cegps_rewriter(p.data(),
+        options.rewrite_strategy,
+        find_function_symbols(p),
+        p.global_variables(),
+        options.remove_unused_rewrite_rules));
+    }
+#ifdef MCRL2_ENABLE_SYLVAN
+    const data::rewriter* lazy_shared_rewriter
+      = options.solve_symbolic_lazy && lazy_reach_options.rewrite_strategy == options.rewrite_strategy ? &*m_datar
+                                                                                                       : nullptr;
+#endif
 
     // Compute the ruling relation on an SRF PBES: its summands match the
     // transitions and equations of the symbolic structure graphs.
@@ -866,8 +1142,7 @@ public:
       p = pbes2srf(p, true).to_pbes();
       // SRF reintroduces implications, which the abstraction rewriter rejects.
       algorithms::normalize(p);
-
-      compute_ruling_relation(p);
+      compute_ruling_relation(p, options.minimum_ruling_strength);
 
       if (!options.ruling_file.empty())
       {
@@ -907,6 +1182,7 @@ public:
     print_abstraction_summary(state);
 
     // Iterative refinement loop
+    std::size_t round = 0;
     do
     {
       // Check if all equations have empty abstraction sets
@@ -923,34 +1199,114 @@ public:
       if (all_empty)
       {
         mCRL2log(log::log_level_t::debug) << "No parameters to abstract, solving normally." << std::endl;
-        auto [result, graph] = solve(p, options);
         final_state = state;
+        stopwatch timer;
+        if (options.solve_symbolic_lazy)
+        {
+#ifdef MCRL2_ENABLE_SYLVAN
+          detail::symbolic_approximation approx(p, lazy_reach_options, lazy_shared_rewriter);
+          const bool result = approx.result();
+          mCRL2log(log::log_level_t::verbose)
+            << format_approximation_timing("final solve", timer.seconds()) << std::endl;
+          return result;
+#else
+          throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
+#endif
+        }
+        const bool result = solve(p, options, solve_timing::suppress).first;
+        mCRL2log(log::log_level_t::verbose)
+          << format_approximation_timing("final solve", timer.seconds()) << std::endl;
         return result;
       }
+
+      ++round;
+      stopwatch round_timer;
 
       // Try under-approximation
       mCRL2log(log::log_level_t::verbose) << "Trying under-approximation..." << std::endl;
       structure_graph under_graph;
-      bool under_result = solve_approximation_cached(p, state, false, options, under_graph);
+      bool under_result = false;
+      approximation_timing under_timing;
+#ifdef MCRL2_ENABLE_SYLVAN
+      std::shared_ptr<detail::symbolic_approximation> under_solver;
+      std::unique_ptr<detail::lazy_symbolic_refinement_graph> under_lazy;
+#endif
+      if (options.solve_symbolic_lazy)
+      {
+#ifdef MCRL2_ENABLE_SYLVAN
+        const auto [solver, timing] = solve_approximation_lazy_cached(p,
+          state,
+          false,
+          options,
+          lazy_reach_options,
+          lazy_shared_rewriter);
+        under_solver = solver;
+        under_timing = timing;
+        under_result = under_solver->result();
+#else
+        throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
+#endif
+      }
+      else
+      {
+        const auto [result, timing]
+          = solve_approximation_cached(p, state, false, options, under_graph, solve_timing::suppress);
+        under_result = result;
+        under_timing = timing;
+      }
+      mCRL2log(log::log_level_t::verbose)
+        << format_approximation_timing("under-approximation", under_timing.seconds, under_timing.cached) << std::endl;
 
       if (under_result)
       {
         mCRL2log(log::log_level_t::verbose) << "Under-approximation solved to TRUE" << std::endl;
         print_abstraction_summary(state);
         final_state = state;
+        mCRL2log(log::log_level_t::verbose) << format_round_timing(round, round_timer.seconds()) << std::endl;
         return true;
       }
 
       // Try over-approximation
       mCRL2log(log::log_level_t::verbose) << "Trying over-approximation..." << std::endl;
       structure_graph over_graph;
-      bool over_result = solve_approximation_cached(p, state, true, options, over_graph);
+      bool over_result = false;
+      approximation_timing over_timing;
+#ifdef MCRL2_ENABLE_SYLVAN
+      std::shared_ptr<detail::symbolic_approximation> over_solver;
+      std::unique_ptr<detail::lazy_symbolic_refinement_graph> over_lazy;
+#endif
+      if (options.solve_symbolic_lazy)
+      {
+#ifdef MCRL2_ENABLE_SYLVAN
+        const auto [solver, timing] = solve_approximation_lazy_cached(p,
+          state,
+          true,
+          options,
+          lazy_reach_options,
+          lazy_shared_rewriter);
+        over_solver = solver;
+        over_timing = timing;
+        over_result = over_solver->result();
+#else
+        throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
+#endif
+      }
+      else
+      {
+        const auto [result, timing]
+          = solve_approximation_cached(p, state, true, options, over_graph, solve_timing::suppress);
+        over_result = result;
+        over_timing = timing;
+      }
+      mCRL2log(log::log_level_t::verbose)
+        << format_approximation_timing("over-approximation", over_timing.seconds, over_timing.cached) << std::endl;
 
       if (!over_result)
       {
         mCRL2log(log::log_level_t::verbose) << "Over-approximation solved to FALSE" << std::endl;
         print_abstraction_summary(state);
         final_state = state;
+        mCRL2log(log::log_level_t::verbose) << format_round_timing(round, round_timer.seconds()) << std::endl;
         return false;
       }
 
@@ -963,17 +1319,63 @@ public:
       pbes over_pbes = apply_abstraction_to_pbes(p, state, true, options);
 
       pbescegps_refine_strategies refine;
-      if (!refine.refine_using_strategies(p,
-            under_pbes,
-            over_pbes,
-            state,
-            options,
-            under_graph,
-            over_graph,
-            *m_datar,
-            m_ruling_relation))
+      bool refined = false;
+      const auto refine_start = std::chrono::steady_clock::now();
+      if (options.solve_symbolic_lazy)
       {
-        unabstract_one_parameter(p, state, options);
+#ifdef MCRL2_ENABLE_SYLVAN
+        under_lazy = std::make_unique<detail::lazy_symbolic_refinement_graph>(*under_solver);
+        over_lazy = std::make_unique<detail::lazy_symbolic_refinement_graph>(*over_solver);
+        refined = refine.refine_using_strategies(p,
+          under_pbes,
+          over_pbes,
+          state,
+          options,
+          *under_lazy,
+          *over_lazy,
+          *m_datar,
+          m_ruling_relation);
+#else
+        throw mcrl2::runtime_error("lazy symbolic refinement requires MCRL2_ENABLE_SYLVAN");
+#endif
+      }
+      else
+      {
+        detail::structure_graph_refinement_graph under_view(under_graph);
+        detail::structure_graph_refinement_graph over_view(over_graph);
+        refined = refine.refine_using_strategies(p,
+          under_pbes,
+          over_pbes,
+          state,
+          options,
+          under_view,
+          over_view,
+          *m_datar,
+          m_ruling_relation);
+      }
+      const std::chrono::duration<double> refine_elapsed = std::chrono::steady_clock::now() - refine_start;
+      mCRL2log(log::log_level_t::verbose)
+        << "Refinement step took " << std::fixed << std::setprecision(3) << refine_elapsed.count() << " s" << std::endl;
+      if (!refined)
+      {
+        std::set<core::identifier_string> graph_equations;
+        if (options.solve_symbolic_lazy)
+        {
+#ifdef MCRL2_ENABLE_SYLVAN
+          graph_equations = under_lazy->equation_names();
+          const std::set<core::identifier_string> over_equations = over_lazy->equation_names();
+          graph_equations.insert(over_equations.begin(), over_equations.end());
+#endif
+        }
+        else
+        {
+          detail::structure_graph_refinement_graph under_view(under_graph);
+          detail::structure_graph_refinement_graph over_view(over_graph);
+          graph_equations = under_view.equation_names();
+          const std::set<core::identifier_string> over_equations = over_view.equation_names();
+          graph_equations.insert(over_equations.begin(), over_equations.end());
+        }
+        unabstract_one_parameter(p, state, options, graph_equations, refine.first_mismatch_equation());
       }
       make_data_closed(p, state);
       if (options.rules_ideal)
@@ -982,6 +1384,7 @@ public:
         make_data_closed(p, state);
       }
       print_abstraction_summary(state);
+      mCRL2log(log::log_level_t::verbose) << format_round_timing(round, round_timer.seconds()) << std::endl;
     }
     while (true);
 
@@ -997,8 +1400,9 @@ inline pbes_expression pbescegps_iterator::apply_abstraction(const pbes_expressi
   bool is_overapproximation)
 {
   mCRL2log(log::log_level_t::trace) << "=== Entering apply_abstraction ===" << std::endl;
-  mCRL2log(log::log_level_t::trace) << "Abstraction mode: " << (is_overapproximation ? "OVER-approximation" : "UNDER-approximation")
-                       << std::endl;
+  mCRL2log(log::log_level_t::trace) << "Abstraction mode: "
+                                    << (is_overapproximation ? "OVER-approximation" : "UNDER-approximation")
+                                    << std::endl;
   mCRL2log(log::log_level_t::trace) << "Number of variables to abstract: " << abstraction_vars.size() << std::endl;
   for (const auto& var: abstraction_vars)
   {

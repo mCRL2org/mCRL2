@@ -600,7 +600,9 @@ class pbes_constelm_algorithm
               bool none_occurs_in_context = true;
               auto it_pvi = m_target.parameters().begin();
               auto it_def = par_def.begin();
-              for (; it_pvi != m_target.parameters().end(); ++it_pvi, ++it_def)
+              // A target PVI may belong to another equation, which can have a different arity;
+              // only compare the positions both lists have.
+              for (; it_pvi != m_target.parameters().end() && it_def != par_def.end(); ++it_pvi, ++it_def)
               {
                 if (context.find(*it_def) != context.end() && data::search_free_variable(rewr(*it_pvi, sigma), var))
                 {

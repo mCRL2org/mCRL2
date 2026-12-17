@@ -21,4 +21,3 @@ mcrl2_add_library(mcrl2_pbes
 )
 
 add_subdirectory(example)
-

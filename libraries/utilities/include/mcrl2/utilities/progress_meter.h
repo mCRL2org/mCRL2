@@ -36,7 +36,7 @@ class progress_meter
       N = N_;
     }
 
-    /// \brief Should be called after every step. Regularly a message is printed to log::status.
+    /// \brief Should be called after every step. Regularly a message is printed to log::log_level_t::status.
     void step()
     {
       n++;

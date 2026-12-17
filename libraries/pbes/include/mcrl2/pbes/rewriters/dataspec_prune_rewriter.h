@@ -11,6 +11,10 @@ namespace mcrl2::pbes_system {
 class dataspec_prune_rewriter
 {
   public:
+    explicit dataspec_prune_rewriter(bool keep_system_defined_sorts = false)
+      : m_keep_system_defined_sorts(keep_system_defined_sorts)
+    {}
+
     /// \brief The term type
     using term_type = pbes;
 
@@ -20,9 +24,12 @@ class dataspec_prune_rewriter
     pbes operator()(const pbes& p) const
     {
       pbes result(p);
-      result.data() = data::prune_data_specification(p.data(), pbes_system::find_function_symbols(p), p.global_variables());
+      result.data() = data::prune_data_specification(p.data(), pbes_system::find_function_symbols(p), p.global_variables(), m_keep_system_defined_sorts);
       return result;
     }
+
+  private:
+    bool m_keep_system_defined_sorts;
 };
 
 } // namespace mcrl2::pbes_system
