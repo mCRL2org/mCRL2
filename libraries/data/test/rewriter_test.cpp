@@ -346,6 +346,21 @@ std::vector<std::string> machine_number_open_terms()
       binary(c, v, true, result);
     }
   }
+  // A sum as an operand of an operator that binds more strongly: its normal form may be wrapped in @cInt or a numeric
+  // cast, which must keep the parentheses.
+  const std::vector<std::string> sums = {"x + 1", "p + 1", "x + p", "x + y", "x - y", "i + 1"};
+  const std::vector<std::string> stronger = {"*", "div", "mod"};
+  for (const std::string& s: sums)
+  {
+    for (const std::string& v: variables)
+    {
+      for (const std::string& op: stronger)
+      {
+        result.push_back("(" + s + ") " + op + " " + v);
+        result.push_back(v + " " + op + " (" + s + ")");
+      }
+    }
+  }
   return result;
 }
 
@@ -495,6 +510,9 @@ BOOST_AUTO_TEST_CASE(machine_number_printed_internal_terms_have_the_same_value)
     sort_pos::concat_digit_pos(p, max),
     sort_nat::concat_digit_nat(p, zero),
     sort_nat::concat_digit_nat(p, max),
+    sort_nat::concat_digit_nat(sort_pos::succpos(p), zero),
+    sort_nat::concat_digit_nat(sort_pos::times_digit(p, four), max),
+    sort_nat::times(sort_nat::pos2nat(sort_pos::succpos(p)), m),
     sort_pos::times(sort_pos::concat_digit_pos(p, zero), q),
     sort_pos::succpos(p),
     sort_nat::succ_nat(n),

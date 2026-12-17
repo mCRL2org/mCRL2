@@ -490,6 +490,19 @@ BOOST_AUTO_TEST_CASE(test_machine_number_print)
   PRINT_CHECK(sort_pos::plus_shift(q, p), "q * " + base + " + p");
   PRINT_CHECK(sort_nat::div_nat(m, sort_nat::pos2nat(q)), "m div q");
   PRINT_CHECK(sort_nat::succ(sort_nat::plus(m, sort_nat::pred(q))), "m + q");
+
+  // @cInt and the numeric casts are printed as their argument, so a sum inside them is put between parentheses.
+  const variable i("i", sort_int::int_());
+  PRINT_CHECK(sort_int::times(sort_int::cint(sort_nat::succ_nat(n)), i), "(n + 1) * i");
+  PRINT_CHECK(sort_int::times(i, sort_int::cint(sort_nat::succ_nat(n))), "i * (n + 1)");
+  PRINT_CHECK(sort_int::times(sort_int::cint(sort_nat::plus(n, m)), i), "(n + m) * i");
+  PRINT_CHECK(sort_nat::times(sort_nat::pos2nat(sort_pos::succpos(p)), m), "(p + 1) * m");
+  PRINT_CHECK(sort_int::times(sort_int::cint(sort_nat::pos2nat(sort_pos::succpos(p))), i), "(p + 1) * i");
+  PRINT_CHECK(sort_int::times(sort_int::cint(n), i), "n * i");
+
+  // A high part of a Nat digit term that is printed as a sum is put between parentheses.
+  PRINT_CHECK(sort_nat::concat_digit_nat(sort_pos::succpos(p), zero), "(" + base + "*(p + 1)) + 0");
+  PRINT_CHECK(sort_nat::concat_digit_nat(sort_pos::times_digit(p, four), zero), "(" + base + "*p * 5) + 0");
 }
 #endif
 

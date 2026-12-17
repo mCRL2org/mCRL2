@@ -529,6 +529,12 @@ int precedence(const application& x)
   {
     return precedence(*user_term);
   }
+  // @cInt and the numeric casts are printed as their argument, so they have its precedence. Otherwise
+  // @cInt(@succ_nat(n)) * i is printed as n + 1 * i. @cReal has two arguments and is handled below.
+  if (sort_int::is_cint_application(x) || (detail::is_numeric_cast(x) && !sort_real::is_creal_application(x)))
+  {
+    return precedence(x[0]);
+  }
   // A digit term that is not a constant is printed as a sum, such as N* (p) + w + 1.
   if ((sort_pos::is_concat_digit_pos_application(x) && !sort_pos::is_positive_constant(x))
       || (sort_nat::is_concat_digit_nat_application(x) && !sort_nat::is_natural_constant(x)))
@@ -2383,9 +2389,11 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
       derived().apply(sort_nat::arg(x));
     }   
     else if (sort_nat::is_concat_digit_nat_application(x))
-    { 
+    {
+      // The high part can print as a sum, such as p + 1 for @succ_pos(p), and then needs parentheses.
+      const data_expression& high = sort_nat::arg1(x);
       derived().print("(" + max_machine_number_string() + "*");
-      derived().apply(sort_nat::arg1(x));
+      print_expression(high, precedence(high) < 12);
       derived().print(") + ");
       derived().apply(sort_nat::arg2(x));
     } 
