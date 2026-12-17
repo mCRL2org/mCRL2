@@ -13,6 +13,8 @@
 #define MCRL2_DATA_ENUMERATOR_H
 
 #include <boost/iterator/iterator_facade.hpp>
+#include <concepts>
+#include <ranges>
 #include "mcrl2/utilities/math.h"
 #include "mcrl2/atermpp/standard_containers/deque.h"
 #include "mcrl2/core/detail/print_utility.h"
@@ -22,6 +24,38 @@
 
 namespace mcrl2::data
 {
+
+/// \brief Concept for a range of data variables.
+template <typename T>
+concept IsVariableRange = std::ranges::input_range<const T>
+  && std::convertible_to<std::ranges::range_reference_t<const T>, const data::variable&>;
+
+/// \brief Concept for the elements (v, phi) in the todo list of the enumerator.
+/// \details An element can be constructed from, and set to, a list of variables v and an expression phi. Both can be
+/// extended with the element p from which the new element originates, and with a variable and the value assigned to it.
+template <typename T>
+concept IsEnumeratorListElement = std::default_initializable<T> && std::copyable<T>
+  && atermpp::IsATerm<typename T::expression_type>
+  && std::constructible_from<T, const variable_list&, const typename T::expression_type&>
+  && std::constructible_from<T, const variable_list&, const typename T::expression_type&, const T&, const variable&, const data_expression&>
+  && requires(T& element, const T& p, const variable_list& v, const typename T::expression_type& phi, const variable& d, const data_expression& e)
+{
+  { p.variables() } -> std::same_as<const variable_list&>;
+  { p.expression() } -> std::same_as<const typename T::expression_type&>;
+  { element.expression() } -> std::same_as<typename T::expression_type&>;
+  { p.is_solution() } -> std::same_as<bool>;
+  element.invalidate();
+  element.set(v, phi, p);
+  element.set(v, phi, p, d, e);
+};
+
+/// \brief Concept for the callback function that is applied to the solutions found by the enumerator.
+/// \details This is not a std::predicate, since the callback function typically has side effects.
+template <typename T, typename EnumeratorListElement>
+concept IsReportSolution = requires(T& report_solution, const EnumeratorListElement& p)
+{
+  { report_solution(p) } -> std::convertible_to<bool>;
+};
 
 namespace detail
 {
@@ -76,7 +110,8 @@ data_expression make_if_expression_(std::size_t& function_index,
 }
 
 /// \brief Computes the elements of a finite set sort, and puts them in result. If there are too many elements, false is returned.
-template <class Rewriter, IsSubstitution MutableSubstitution>
+template <typename Rewriter, IsMutableSubstitution MutableSubstitution>
+requires IsRewriter<const Rewriter, mutable_indexed_substitution<>> && IsRewriter<const Rewriter, MutableSubstitution>
 bool compute_finite_set_elements(const container_sort& sort,
                                  const data_specification& dataspec,
                                  Rewriter datar, MutableSubstitution& sigma,
@@ -103,7 +138,8 @@ bool compute_finite_set_elements(const container_sort& sort,
 }
 
 /// \brief Computes the elements of a finite function sort, and puts them in result. If there are too many elements, false is returned.
-template <class Rewriter>
+template <typename Rewriter>
+requires IsRewriter<const Rewriter, mutable_indexed_substitution<>>
 bool compute_finite_function_sorts(const function_sort& sort,
                                    enumerator_identifier_generator& id_generator,
                                    const data::data_specification& dataspec,
@@ -154,6 +190,7 @@ bool compute_finite_function_sorts(const function_sort& sort,
 }
 
 template <typename Rewriter>
+requires IsRewriter<const Rewriter, mutable_indexed_substitution<>>
 bool is_enumerable(const data_specification& dataspec, 
                    const Rewriter& rewr, 
                    const sort_expression& sort, 
@@ -217,6 +254,7 @@ struct enumerator_error: public mcrl2::runtime_error
 };
 
 template <typename Rewriter>
+requires IsRewriter<const Rewriter, mutable_indexed_substitution<>>
 static bool is_enumerable(const data_specification& dataspec, const Rewriter& rewr, const sort_expression& sort)
 {
   std::list<sort_expression> parentstack;
@@ -224,7 +262,7 @@ static bool is_enumerable(const data_specification& dataspec, const Rewriter& re
 }
 
 /// \brief The default element for the todo list of the enumerator
-template <typename Expression = data::data_expression>
+template <atermpp::IsATerm Expression = data::data_expression>
 class enumerator_list_element
 {
   protected:
@@ -341,7 +379,7 @@ class enumerator_list_element
 
 /// \brief An element for the todo list of the enumerator that collects the substitution
 /// corresponding to the expression phi
-template <typename Expression = data::data_expression>
+template <atermpp::IsATerm Expression = data::data_expression>
 class enumerator_list_element_with_substitution: public enumerator_list_element<Expression>
 {
   protected:
@@ -387,7 +425,8 @@ class enumerator_list_element_with_substitution: public enumerator_list_element<
     }
 
     /// \brief Adds the assignments that correspond with this element to the substitution result.
-    template <typename VariableList, IsSubstitution MutableSubstitution, typename Rewriter>
+    template <IsVariableRange VariableList, IsMutableSubstitution MutableSubstitution, typename Rewriter>
+    requires requires(const Rewriter& r, const data_expression& x) { { r(x) } -> std::convertible_to<data_expression>; }
     void add_assignments(const VariableList& v, MutableSubstitution& result, const Rewriter& rewriter) const
     {
       data::enumerator_substitution sigma(m_variables, m_expressions);
@@ -399,7 +438,7 @@ class enumerator_list_element_with_substitution: public enumerator_list_element<
     }
 
     /// \brief Removes the assignments corresponding with this element from the substitution result.
-    template <typename VariableList, IsSubstitution MutableSubstitution>
+    template <IsVariableRange VariableList, IsMutableSubstitution MutableSubstitution>
     void remove_assignments(const VariableList& v, MutableSubstitution& result) const
     {
       for (const data::variable& v_i: v)
@@ -410,7 +449,8 @@ class enumerator_list_element_with_substitution: public enumerator_list_element<
 
     /// \brief Returns the right hand sides corresponding to the variables v
     /// \pre variables in v must be contained in variables()
-    template <typename VariableList, typename Rewriter>
+    template <IsVariableRange VariableList, typename Rewriter>
+    requires requires(const Rewriter& r, const data_expression& x) { { r(x) } -> std::convertible_to<data_expression>; }
     data::data_expression_list assign_expressions(const VariableList& v, const Rewriter& rewriter) const
     {
       data::enumerator_substitution sigma(m_variables, m_expressions);
@@ -461,7 +501,7 @@ class enumerator_list_element_with_substitution: public enumerator_list_element<
     }
 };
 
-template <typename Expression>
+template <atermpp::IsATerm Expression>
 std::ostream& operator<<(std::ostream& out, const enumerator_list_element<Expression>& p)
 {
   out << "{ [";
@@ -477,7 +517,7 @@ std::ostream& operator<<(std::ostream& out, const enumerator_list_element<Expres
   return out << "], " << p.expression() << " }";
 }
 
-template <typename Expression>
+template <atermpp::IsATerm Expression>
 std::ostream& operator<<(std::ostream& out, const enumerator_list_element_with_substitution<Expression>& p)
 {
   out << "{ [";
@@ -494,7 +534,7 @@ std::ostream& operator<<(std::ostream& out, const enumerator_list_element_with_s
 }
 
 /// \brief Contains the enumerator queue.
-template <typename EnumeratorListElement>
+template <IsEnumeratorListElement EnumeratorListElement>
 class enumerator_queue
 {
   protected:
@@ -532,6 +572,7 @@ class enumerator_queue
     }
 
     template <class... Args>
+    requires std::constructible_from<EnumeratorListElement, Args...>
     void emplace_back(Args&&... args)
     {
 #ifdef MCRL2_LOG_ENUMERATOR
@@ -586,6 +627,7 @@ class enumerator_queue
     }
 
     template <class... Args>
+    requires requires(EnumeratorListElement& element, const Args&... args) { element.set(args...); }
     const EnumeratorListElement& enumerator_element_cache(const Args&... args)
     {
       m_enumerator_element_cache.set(args...);
@@ -594,7 +636,11 @@ class enumerator_queue
 };
 
 /// \brief An enumerator algorithm that generates solutions of a condition.
+/// \details The type Rewriter must satisfy IsRewriter for the expression type of the enumerated elements. This is
+/// checked by the member functions and not by the class, since Rewriter can be a class that has the enumerator as a
+/// member, in which case it is still incomplete when this class is instantiated.
 template <typename Rewriter = data::rewriter, typename DataRewriter = data::rewriter>
+requires IsRewriter<const DataRewriter, mutable_indexed_substitution<>>
 class enumerator_algorithm
 {
   protected:
@@ -627,7 +673,8 @@ class enumerator_algorithm
       return out.str();
     }
 
-    template <typename Expression, IsSubstitution MutableSubstitution>
+    template <atermpp::IsATerm Expression, IsMutableSubstitution MutableSubstitution>
+    requires IsRewriter<Rewriter, MutableSubstitution, Expression>
     inline
     Expression rewrite(const Expression& phi, MutableSubstitution& sigma) const
     {
@@ -637,7 +684,8 @@ class enumerator_algorithm
       return const_cast<Rewriter&>(R)(phi, sigma);
     }
 
-    template <typename Expression, IsSubstitution MutableSubstitution>
+    template <atermpp::IsATerm Expression, IsMutableSubstitution MutableSubstitution>
+    requires IsRewriter<Rewriter, MutableSubstitution, Expression>
     inline
     void rewrite(Expression& result, const Expression& phi, MutableSubstitution& sigma) const
     {
@@ -696,12 +744,14 @@ class enumerator_algorithm
     /// \param accept Elements p for which accept(p) is true are reported as a solution, even if the list of variables of the enumerator element is non-empty.
     /// \pre !P.empty()
     /// \return If the return value is true, enumeration will be interrupted
-    template <typename EnumeratorListElement,
-              IsSubstitution MutableSubstitution,
-              typename ReportSolution,
-              typename Reject = always_false<typename EnumeratorListElement::expression_type>,
-              typename Accept = always_false<typename EnumeratorListElement::expression_type>
+    template <IsEnumeratorListElement EnumeratorListElement,
+              IsMutableSubstitution MutableSubstitution,
+              IsReportSolution<EnumeratorListElement> ReportSolution,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Reject = always_false<typename EnumeratorListElement::expression_type>,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Accept = always_false<typename EnumeratorListElement::expression_type>
              >
+    requires IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+          && IsRewriter<const DataRewriter, MutableSubstitution>
     bool enumerate_front(enumerator_queue<EnumeratorListElement>& P,
                          MutableSubstitution& sigma,
                          ReportSolution report_solution,
@@ -923,12 +973,14 @@ class enumerator_algorithm
     /// \param reject Elements p for which reject(p) is true are discarded.
     /// \param accept Elements p for which accept(p) is true are reported as a solution, even if the list of variables of the enumerator element is non-empty.
     /// \return The number of elements that have been processed
-    template <typename EnumeratorListElement,
-              IsSubstitution MutableSubstitution,
-              typename ReportSolution,
-              typename Reject = always_false<typename EnumeratorListElement::expression_type>,
-              typename Accept = always_false<typename EnumeratorListElement::expression_type>
+    template <IsEnumeratorListElement EnumeratorListElement,
+              IsMutableSubstitution MutableSubstitution,
+              IsReportSolution<EnumeratorListElement> ReportSolution,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Reject = always_false<typename EnumeratorListElement::expression_type>,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Accept = always_false<typename EnumeratorListElement::expression_type>
              >
+    requires IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+          && IsRewriter<const DataRewriter, MutableSubstitution>
     std::size_t enumerate_all(enumerator_queue<EnumeratorListElement>& P,
                               MutableSubstitution& sigma,
                               ReportSolution report_solution,
@@ -963,12 +1015,14 @@ class enumerator_algorithm
     /// \param reject Elements p for which reject(p) is true are discarded.
     /// \param accept Elements p for which accept(p) is true are reported as a solution, even if the list of variables of the enumerator element is non-empty.
     /// \return The number of elements that have been processed
-    template <typename EnumeratorListElement,
-              IsSubstitution MutableSubstitution,
-              typename ReportSolution,
-              typename Reject = always_false<typename EnumeratorListElement::expression_type>,
-              typename Accept = always_false<typename EnumeratorListElement::expression_type>
-    >
+    template <IsEnumeratorListElement EnumeratorListElement,
+              IsMutableSubstitution MutableSubstitution,
+              IsReportSolution<EnumeratorListElement> ReportSolution,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Reject = always_false<typename EnumeratorListElement::expression_type>,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Accept = always_false<typename EnumeratorListElement::expression_type>
+             >
+    requires IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+          && IsRewriter<const DataRewriter, MutableSubstitution>
     std::size_t enumerate(const EnumeratorListElement& p,
                           MutableSubstitution& sigma,
                           ReportSolution report_solution,
@@ -993,12 +1047,14 @@ class enumerator_algorithm
     /// \param reject Elements p for which reject(p) is true are discarded.
     /// \param accept Elements p for which accept(p) is true are reported as a solution, even if the list of variables of the enumerator element is non-empty.
     /// \return The number of elements that have been processed
-    template <typename EnumeratorListElement,
-              IsSubstitution MutableSubstitution,
-              typename ReportSolution,
-              typename Reject = always_false<typename EnumeratorListElement::expression_type>,
-              typename Accept = always_false<typename EnumeratorListElement::expression_type>
-    >
+    template <IsEnumeratorListElement EnumeratorListElement,
+              IsMutableSubstitution MutableSubstitution,
+              IsReportSolution<EnumeratorListElement> ReportSolution,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Reject = always_false<typename EnumeratorListElement::expression_type>,
+              std::predicate<const typename EnumeratorListElement::expression_type&> Accept = always_false<typename EnumeratorListElement::expression_type>
+             >
+    requires IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+          && IsRewriter<const DataRewriter, MutableSubstitution>
     std::size_t enumerate(const variable_list& vars,
                           const typename EnumeratorListElement::expression_type& cond,
                           MutableSubstitution& sigma,
@@ -1024,14 +1080,14 @@ class enumerator_algorithm
 /// \param rewr A rewriter to be used to simplify terms and conditions.
 /// \param id_generator An identifier generator used to generate new names for variables.
 /// \details It is assumed that the sort s has only a finite number of elements.
-template <class Rewriter>
+template <typename Rewriter>
+requires IsRewriter<const Rewriter, mutable_indexed_substitution<>>
 data_expression_vector enumerate_expressions(const sort_expression& s,
                                              const data_specification& dataspec,
                                              const Rewriter& rewr,
                                              enumerator_identifier_generator& id_generator)
 {
-  using term_type = typename Rewriter::term_type;
-  using enumerator_element = enumerator_list_element_with_substitution<term_type>;
+  using enumerator_element = enumerator_list_element_with_substitution<>;
   assert(dataspec.is_certainly_finite(s));
 
   bool accept_solutions_with_variables = false;
@@ -1059,7 +1115,8 @@ data_expression_vector enumerate_expressions(const sort_expression& s,
 /// \param dataspec The data specification defining the terms of sort \a s.
 /// \param rewr A rewriter to be used to simplify terms and conditions.
 /// \details It is assumed that the sort s has only a finite number of elements.
-template <class Rewriter>
+template <typename Rewriter>
+requires IsRewriter<const Rewriter, mutable_indexed_substitution<>>
 data_expression_vector enumerate_expressions(const sort_expression& s,
                                              const data_specification& dataspec,
                                              const Rewriter& rewr)

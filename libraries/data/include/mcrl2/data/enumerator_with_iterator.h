@@ -36,6 +36,7 @@ struct is_not_true
 
 /// \brief An enumerator algorithm that generates solutions of a condition.
 template <typename Rewriter = data::rewriter, typename DataRewriter = data::rewriter>
+  requires IsRewriter<const DataRewriter, mutable_indexed_substitution<>>
 class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewriter, DataRewriter>
 {
   protected:
@@ -50,7 +51,7 @@ class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewrite
     /// \brief throw_exceptions If true, an exception is thrown when the enumeration is aborted.
     bool m_throw_exceptions;
 
-    template <typename EnumeratorListElement>
+    template <IsEnumeratorListElement EnumeratorListElement>
     void cannot_enumerate(EnumeratorListElement& e, const std::string& msg) const
     {
       e.invalidate();
@@ -61,7 +62,8 @@ class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewrite
     }
 
     // add element without additional variables
-    template <typename EnumeratorListElement, IsSubstitution MutableSubstitution, typename Filter, typename Expression>
+    template <IsEnumeratorListElement EnumeratorListElement, IsMutableSubstitution MutableSubstitution, std::predicate<const typename EnumeratorListElement::expression_type&> Filter, atermpp::IsATerm Expression>
+    requires IsRewriter<Rewriter, MutableSubstitution, Expression>
     void add_element(enumerator_queue<EnumeratorListElement>& P,
                      MutableSubstitution& sigma,
                      Filter accept,
@@ -79,7 +81,8 @@ class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewrite
     }
 
     // add element with additional variables
-    template <typename EnumeratorListElement, IsSubstitution MutableSubstitution, typename Filter, typename Expression>
+    template <IsEnumeratorListElement EnumeratorListElement, IsMutableSubstitution MutableSubstitution, std::predicate<const typename EnumeratorListElement::expression_type&> Filter, atermpp::IsATerm Expression>
+    requires IsRewriter<Rewriter, MutableSubstitution, Expression>
     void add_element(enumerator_queue<EnumeratorListElement>& P,
                      MutableSubstitution& sigma,
                      Filter accept,
@@ -100,7 +103,8 @@ class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewrite
 
     // specialization for enumerator_list_element; in this case we are not interested in the substitutions,
     // and this allows an optimization
-    template <IsSubstitution MutableSubstitution, typename Filter, typename Expression>
+    template <IsMutableSubstitution MutableSubstitution, typename Filter, atermpp::IsATerm Expression>
+    requires std::predicate<Filter, const Expression&> && IsRewriter<Rewriter, MutableSubstitution, Expression>
     void add_element(enumerator_queue<enumerator_list_element<Expression>>& P,
                      MutableSubstitution& sigma,
                      Filter accept,
@@ -151,7 +155,9 @@ class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewrite
     /// \param sigma A mutable substitution that is applied by the rewriter.
     /// \param accept Elements p for which accept(p) is false are discarded.
     /// \pre !P.empty()
-    template <typename EnumeratorListElement, IsSubstitution MutableSubstitution, typename Filter>
+    template <IsEnumeratorListElement EnumeratorListElement, IsMutableSubstitution MutableSubstitution, std::predicate<const typename EnumeratorListElement::expression_type&> Filter>
+    requires IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+          && IsRewriter<const DataRewriter, MutableSubstitution>
     void step(enumerator_queue<EnumeratorListElement>& P, MutableSubstitution& sigma, Filter accept) const
     {
       assert(!P.empty());
@@ -288,7 +294,9 @@ class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewrite
     /// \param accept Elements p for which accept(p) is false are discarded.
     /// \return The number of elements that have been processed
     /// \post Either P.empty() or P.front().is_solution()
-    template <typename EnumeratorListElement, IsSubstitution MutableSubstitution, typename Filter>
+    template <IsEnumeratorListElement EnumeratorListElement, IsMutableSubstitution MutableSubstitution, std::predicate<const typename EnumeratorListElement::expression_type&> Filter>
+    requires IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+          && IsRewriter<const DataRewriter, MutableSubstitution>
     std::size_t next(enumerator_queue<EnumeratorListElement>& P, MutableSubstitution& sigma, Filter accept) const
     {
       std::size_t count = 0;
@@ -317,7 +325,14 @@ class enumerator_algorithm_without_callback: public enumerator_algorithm<Rewrite
 };
 
 /// \brief An enumerator algorithm with an iterator interface.
-template <typename Rewriter = data::rewriter, typename EnumeratorListElement = enumerator_list_element_with_substitution<>, typename Filter = data::is_not_false, typename DataRewriter = data::rewriter, IsSubstitution MutableSubstitution = data::mutable_indexed_substitution<> >
+template <typename Rewriter = data::rewriter,
+          IsEnumeratorListElement EnumeratorListElement = enumerator_list_element_with_substitution<>,
+          std::predicate<const typename EnumeratorListElement::expression_type&> Filter = data::is_not_false,
+          typename DataRewriter = data::rewriter,
+          IsMutableSubstitution MutableSubstitution = data::mutable_indexed_substitution<>>
+requires std::default_initializable<Filter>
+      && IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+      && IsRewriter<const DataRewriter, MutableSubstitution>
 class enumerator_algorithm_with_iterator: public enumerator_algorithm_without_callback<Rewriter, DataRewriter>
 {
   protected:

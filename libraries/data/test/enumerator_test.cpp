@@ -21,6 +21,38 @@
 using namespace mcrl2;
 using namespace mcrl2::data;
 
+// Checks for the concepts that constrain the enumerator.
+struct constant_substitution
+{
+  static constexpr bool is_identity_substitution = false;
+  data_expression operator()(const variable&) const { return sort_bool::true_(); }
+};
+
+// A rewriter that does not support the variant that stores the result in its first argument.
+struct incomplete_rewriter
+{
+  data_expression operator()(const data_expression& x, mutable_indexed_substitution<>&) const { return x; }
+};
+
+static_assert(IsMutableSubstitution<mutable_indexed_substitution<>>);
+static_assert(IsMutableSubstitution<mutable_map_substitution<>>);
+static_assert(IsSubstitution<constant_substitution> && !IsMutableSubstitution<constant_substitution>);
+
+static_assert(IsRewriter<const rewriter, mutable_indexed_substitution<>>);
+static_assert(!IsRewriter<const incomplete_rewriter, mutable_indexed_substitution<>>);
+
+static_assert(IsVariableRange<variable_list>);
+static_assert(IsVariableRange<variable_vector>);
+static_assert(!IsVariableRange<data_expression_list>);
+
+static_assert(IsEnumeratorListElement<enumerator_list_element<>>);
+static_assert(IsEnumeratorListElement<enumerator_list_element_with_substitution<>>);
+static_assert(!IsEnumeratorListElement<data_expression>);
+
+static_assert(IsReportSolution<bool (*)(const enumerator_list_element<>&), enumerator_list_element<>>);
+static_assert(!IsReportSolution<void (*)(const enumerator_list_element<>&), enumerator_list_element<>>);
+static_assert(!IsReportSolution<bool (*)(const data_expression&), enumerator_list_element<>>);
+
 // Example: parse_variable_list("x:Nat; y:Pos");
 variable_list parse_variable_list(const std::string& text, const data_specification& dataspec = detail::default_specification())
 {

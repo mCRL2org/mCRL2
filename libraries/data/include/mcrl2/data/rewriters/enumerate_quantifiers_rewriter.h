@@ -220,7 +220,12 @@ struct enumerate_quantifiers_builder: public data_expression_builder<enumerate_q
     result=m_sigma(x);
   }
 
-  // The enumerator requires the operator() below.
+  // The enumerator requires both variants of operator() below.
+  data_expression operator()(const data_expression& x, MutableSubstitution& sigma)
+  {
+    return m_R(x, sigma);
+  }
+
   void operator()(data_expression& result, const data_expression& x, MutableSubstitution& sigma)
   {
     m_R(result, x, sigma);
