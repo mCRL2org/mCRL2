@@ -2039,7 +2039,7 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
     }
     else if (sort_machine_word::is_monus_word_application(x))
     {
-      derived().print("max(0,");
+      derived().print("max(0, ");
       derived().apply(sort_machine_word::left(x));
       derived().print(" - ");
       derived().apply(sort_machine_word::right(x));
@@ -2415,7 +2415,7 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
     } 
     else if (sort_nat::is_natpred_application(x))
     {
-      derived().print("max(0,");
+      derived().print("max(0, ");
       derived().apply(sort_nat::arg(x));
       derived().print(" - 1)");
     } else if (sort_nat::is_not_equals_zero_application(x))
@@ -2468,7 +2468,7 @@ struct printer: public data::add_traverser_sort_expressions<core::detail::printe
     }
     else if (sort_nat::is_monus_application(x))
     {
-      derived().print("max(0,");
+      derived().print("max(0, ");
       print_binary_data_operation(x, " - ");
       derived().print(")");
     }
