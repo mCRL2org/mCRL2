@@ -670,6 +670,18 @@ if os.name != 'nt':
     available_tests.update({'pbessolvesymbolic-counter-example-chaining-s3' : lambda name, settings: PbessolvesymbolicCounterexampleTest(name, ['--chaining', '-s3'], settings) })
     available_tests.update({'pbessolvesymbolic-counter-example-chaining-s4' : lambda name, settings: PbessolvesymbolicCounterexampleTest(name, ['--chaining', '-s4'], settings) })
     available_tests.update({'pbessolvesymbolic-counter-example-chaining-s7' : lambda name, settings: PbessolvesymbolicCounterexampleTest(name, ['--chaining', '-s7'], settings) })
+
+    available_tests.update({'pbessolvesymbolic-counter-example-threads4-s2' : lambda name, settings: PbessolvesymbolicCounterexampleTest(name, ['--threads=4', '-s2'], settings) })
+
+    # Strategies on random PBESs (several priorities) with --check-strategy. The relation representation of the
+    # strategies is kept for comparison with the default, the layered one.
+    relation = ['--strategy-representation=relation']
+    available_tests.update({'pbessolvesymbolic-check-strategy' : lambda name, settings: PbessolvesymbolicTest(name, ['--check-strategy'], settings) })
+    available_tests.update({'pbessolvesymbolic-check-strategy-chaining' : lambda name, settings: PbessolvesymbolicTest(name, ['--check-strategy', '--chaining'], settings) })
+    available_tests.update({'pbessolvesymbolic-check-strategy-relation' : lambda name, settings: PbessolvesymbolicTest(name, ['--check-strategy'] + relation, settings) })
+    for options in [[], ['-s2'], ['--chaining'], ['--chaining', '-s7']]:
+        name = '-'.join(['pbessolvesymbolic-counter-example-relation'] + [o.lstrip('-').replace('=', '') for o in options])
+        available_tests.update({name : lambda name, settings, options = options: PbessolvesymbolicCounterexampleTest(name, options + relation, settings) })
     # This test fails because of odr-violation.
     # available_tests.update({'ltsconvertsymbolic' :  lambda name, settings: LtsconvertsymbolicTest(name, [], settings)})
     # This test fails because of data races.
