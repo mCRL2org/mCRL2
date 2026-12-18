@@ -15,7 +15,9 @@
 #include "mcrl2/lps/explorer.h"
 #include "mcrl2/lts/detail/lts_convert.h"
 #include "mcrl2/lts/lts_io.h"
+#include "mcrl2/utilities/concepts.h"
 
+#include <concepts>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -35,10 +37,10 @@ namespace detail
 /// \brief Buffers of transitions, one per thread, that are written in batches.
 /// \details When several threads add transitions to one LTS, taking a lock for every transition makes them wait for
 ///          each other. Instead, each thread collects its transitions in its own buffer, and writes the buffer under
-///          a single lock when it is full. A Buffer provides size() and clear(). Terms in a buffer must be kept in
-///          atermpp containers, because the buffers are constructed by the main thread and are written by one thread
-///          at a time.
+///          a single lock when it is full. Terms in a buffer must be kept in atermpp containers, because the buffers
+///          are constructed by the main thread and are written by one thread at a time.
 template<typename Buffer>
+  requires utilities::HasSize<Buffer> && utilities::IsClearable<Buffer>
 class transition_buffers
 {
 public:
@@ -56,7 +58,7 @@ public:
   /// \brief Adds a transition to the buffer of a thread by calling add(buffer). If the buffer is full, it is passed
   ///        to write, and emptied.
   /// \param thread_index The index of the thread, from 1 to n. A thread index is only used by one thread.
-  template<typename Add, typename Write>
+  template<std::invocable<Buffer&> Add, std::invocable<const Buffer&> Write>
   void add(std::size_t thread_index, Add add, Write write)
   {
     assert(thread_index < m_buffers.size());
@@ -70,7 +72,7 @@ public:
 
   /// \brief Passes all buffers to write, and empties them.
   /// \pre No thread adds transitions anymore.
-  template<typename Write>
+  template<std::invocable<const Buffer&> Write>
   void flush_all(Write write)
   {
     for (aligned_buffer& b: m_buffers)
@@ -92,7 +94,7 @@ private:
   std::vector<aligned_buffer> m_buffers; // Indexed by thread index.
   std::mutex m_write_mutex; // Guards write.
 
-  template<typename Write>
+  template<std::invocable<const Buffer&> Write>
   void flush(Buffer& buffer, Write write)
   {
     {
