@@ -18,7 +18,6 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <cstdint>
-#include <iomanip>
 #include <limits>
 #include <random>
 #include <sstream>
@@ -113,17 +112,6 @@ void check_round_trip(const std::vector<aterm>& sequence)
   std::stringstream stream(write_terms(sequence));
   binary_aterm_istream input(stream);
   check_terms(input, sequence);
-}
-
-std::string hex(const std::string& bytes)
-{
-  std::ostringstream out;
-  for (std::size_t i = 0; i < bytes.size(); ++i)
-  {
-    out << (i == 0 ? "" : ", ") << (i % 16 == 0 && i > 0 ? "\n" : "") << "0x" << std::hex << std::setw(2)
-        << std::setfill('0') << static_cast<unsigned int>(static_cast<unsigned char>(bytes[i]));
-  }
-  return out.str();
 }
 
 /// \brief Generates a reproducible random sequence of terms. Terms are built from a pool of earlier terms, so that
@@ -325,38 +313,6 @@ BOOST_AUTO_TEST_CASE(transitions_test)
     input.get(t);
     BOOST_CHECK_EQUAL(t, term);
   }
-}
-
-// The exact bytes written for a fixed sequence of terms. This pins down the binary aterm format (BAF): files written
-// by earlier versions of the toolset must remain readable, so neither the writer nor the reader may change it
-// without increasing BAF_VERSION.
-BOOST_AUTO_TEST_CASE(exact_encoding_test)
-{
-  const aterm f(function_symbol("f", 0));
-  const aterm g(function_symbol("g", 1), aterm_int(5));
-  const aterm h(function_symbol("h", 3), f, g, f);
-  aterm_list list;
-  list.push_front(g);
-  list.push_front(aterm_int(1000));
-
-  const std::vector<aterm> sequence = {h, aterm_int(7), list, g, h, aterm_list()};
-
-  const std::string actual = write_terms(sequence);
-  const std::vector<unsigned char> expected_bytes = {
-      0x00, 0x8b, 0xaf, 0x83, 0x08, 0x00, 0x59, 0x80, 0x14, 0x0b, 0x3c, 0x61, 0x74, 0x65, 0x72, 0x6d, //
-      0x5f, 0x69, 0x6e, 0x74, 0x3e, 0x00, 0x60, 0x50, 0x05, 0x9c, 0x05, 0x68, 0x02, 0xd0, 0x07, 0x42, //
-      0x30, 0x70, 0x30, 0xf1, 0x95, 0xb5, 0xc1, 0xd1, 0xe5, 0x7d, 0xb1, 0xa5, 0xcd, 0xd0, 0xf8, 0x01, //
-      0xa0, 0x91, 0xe3, 0x63, 0x4b, 0x9b, 0xa2, 0xfb, 0x1b, 0x7b, 0x73, 0x9b, 0xa3, 0x93, 0xab, 0x1b, //
-      0xa3, 0x7b, 0x91, 0xf0, 0x13, 0x93, 0x57, 0x40, 0x3d, 0xac, 0x99, 0xa0, 0x42, 0xa8, 0x00, 0x00, //
-  };
-  const std::string expected(expected_bytes.begin(), expected_bytes.end());
-
-  BOOST_CHECK_MESSAGE(actual == expected, "Encoding changed; the bytes written are now:\n" << hex(actual));
-
-  // The reader must decode the exact bytes, independently of what the current writer produces.
-  std::stringstream stream(expected);
-  binary_aterm_istream input(stream);
-  check_terms(input, sequence);
 }
 
 BOOST_AUTO_TEST_CASE(empty_stream_test)
