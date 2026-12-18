@@ -13,6 +13,7 @@ constexpr auto AUTHORS = "Frank Stappers, Jeroen Keiren, Thomas Neele";
 
 // C++
 #include <climits>
+#include <optional>
 
 //LPS framework
 #include "mcrl2/lps/io.h"
@@ -149,6 +150,11 @@ class lpsparunfold_tool: public  rewriter_tool<input_output_tool>
       /* lpsparunfold-cache is used to avoid the introduction of equations for already unfolded sorts */
       std::map< mcrl2::data::sort_expression, lps::unfold_cache_element>  unfold_cache;
 
+      // Constructing a rewriter is expensive, especially for jittyc, so it is reused as long as the data
+      // specification does not change. The rewriter requires that its data specification outlives it.
+      data::data_specification rewriter_data;
+      std::optional<data::rewriter> R;
+
       for (std::size_t i =0; i != m_repeat_unfold; ++i)
       {
         mCRL2log(log_level_t::verbose) << "Pass: " << i+1 << " of " << m_repeat_unfold << std::endl;
@@ -194,8 +200,13 @@ class lpsparunfold_tool: public  rewriter_tool<input_output_tool>
           std::size_t index = *(max_element(h_set_index.begin(), h_set_index.end()));
           lpsparunfold.algorithm(index);
           // Rewriting intermediate results helps counteract blowup of the intermediate results
-          rewriter R = create_rewriter(spec.data());
-          lps::rewrite(spec, R);
+          if (!R || !(rewriter_data == spec.data()))
+          {
+            R.reset();
+            rewriter_data = spec.data();
+            R.emplace(create_rewriter(rewriter_data));
+          }
+          lps::rewrite(spec, *R);
           h_set_index.erase(index);
         }
       }
