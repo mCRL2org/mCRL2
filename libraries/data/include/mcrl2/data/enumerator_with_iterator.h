@@ -330,8 +330,7 @@ template <typename Rewriter = data::rewriter,
           std::predicate<const typename EnumeratorListElement::expression_type&> Filter = data::is_not_false,
           typename DataRewriter = data::rewriter,
           IsMutableSubstitution MutableSubstitution = data::mutable_indexed_substitution<>>
-requires std::default_initializable<Filter>
-      && IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
+requires IsRewriter<Rewriter, MutableSubstitution, typename EnumeratorListElement::expression_type>
       && IsRewriter<const DataRewriter, MutableSubstitution>
 class enumerator_algorithm_with_iterator: public enumerator_algorithm_without_callback<Rewriter, DataRewriter>
 {
