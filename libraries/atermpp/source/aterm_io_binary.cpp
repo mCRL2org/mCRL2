@@ -47,7 +47,8 @@ static constexpr std::uint16_t BAF_MAGIC = 0x8baf;
 /// 24 January 2023   : version changed to 0x8307 (removed NoIndex from Variables, Boolean variables. Made the .lts format more
 ///                                                compact by not storing states with a default probability 1)
 /// 6  August 2024    : version changed to 0x8308 (introduced machine numbers)
-static constexpr std::uint16_t BAF_VERSION = 0x8308;
+/// 18 December 2026  : version changed to 0x8309 (changed the encoding of machine numbers, see PR 2045)
+static constexpr std::uint16_t BAF_VERSION = 0x8309;
 
 /// \brief Each packet has a header consisting of a type.
 /// \details Either indicates a function symbol, a term (either shared or output) or an arbitrary integer.
