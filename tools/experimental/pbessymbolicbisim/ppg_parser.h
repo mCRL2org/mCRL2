@@ -20,7 +20,6 @@
 #include "mcrl2/pbes/replace.h"
 #include "mcrl2/pbes/rewrite.h"
 #include "mcrl2/pbes/rewriters/pbes2data_rewriter.h"
-#include "mcrl2/pbes/rewriters/quantifiers_inside_rewriter.h"
 
 namespace mcrl2::pbes_system::detail
 {
@@ -55,11 +54,24 @@ public:
   explicit ppg_summand(const pbes_expression& e)
   {
     pbes_expression expr = e;
-    if(is_exists(expr) || is_forall(expr))
+    // A PPG may contain directly nested quantifiers of the same kind, i.e.,
+    // forall x. forall y. phi, which are merged into one quantification domain.
+    const bool is_universal = is_forall(expr);
+    std::vector<data::variable> domain;
+    while(is_universal ? is_forall(expr) : is_exists(expr))
     {
-      m_quantification_domain = accessors::var(expr);
+      for(const data::variable& v: accessors::var(expr))
+      {
+        // An inner quantifier may shadow a variable of an outer one, but the
+        // domain must not contain duplicates.
+        if(std::find(domain.begin(), domain.end(), v) == domain.end())
+        {
+          domain.push_back(v);
+        }
+      }
       expr = accessors::arg(expr);
     }
+    m_quantification_domain = data::variable_list(domain.begin(), domain.end());
     if(is_or(expr))
     {
       pbes_expression cond = false_();
@@ -97,15 +109,6 @@ public:
     else
     {
       m_condition = data::sort_bool::true_();
-    }
-    // Quantifier may occur just before predicate variable instance due to use
-    // of quantifier-inside rewriter.
-    if(is_exists(expr) || is_forall(expr))
-    {
-      for(const data::variable& v: accessors::var(expr)) {
-        m_quantification_domain.push_front(v);
-      }
-      expr = accessors::arg(expr);
     }
     assert(is_propositional_variable_instantiation(expr));
     m_new_state = atermpp::down_cast<propositional_variable_instantiation>(expr);
@@ -201,6 +204,8 @@ public:
         }
         else
         {
+          // The kind of quantifier is not stored in the summand, it follows from m_is_conjunctive.
+          assert(!is_exists(expr));
           m_summands.emplace_back(expr);
         }
       }
@@ -225,6 +230,8 @@ public:
         }
         else
         {
+          // The kind of quantifier is not stored in the summand, it follows from m_is_conjunctive.
+          assert(!is_forall(expr));
           m_summands.emplace_back(expr);
         }
       }
@@ -331,10 +338,6 @@ public:
       q = to_ppg(p);
       assert(is_ppg(q));
     }
-    // Apply the quantifier inside rewriter since the ppg rewriter may
-    // leave nested quantification, which this parser doesn't
-    // deal with.
-    replace_pbes_expressions(q, quantifiers_inside_rewriter(), false);
 
     data::set_identifier_generator id_gen;
     for(auto& eq: p.equations())

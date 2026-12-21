@@ -628,9 +628,7 @@ available_experimental_tests = {
 }
 
 if shutil.which("z3") is not None:
-    # TODO: Disabled since the to_ppg conversion is incorrect (issue 2044)
-    # available_tests.update({'pbessymbolicbisim' : lambda name, settings: PbessymbolicbisimTest(name, settings)})
-    None
+    available_tests.update({'pbessymbolicbisim' : lambda name, settings: PbessymbolicbisimTest(name, settings)})
 
 # These test do not work on Windows due to dependencies.
 if os.name != 'nt':
