@@ -1,0 +1,5 @@
+% This formula provides the minimal winning probability, i.e.,
+% the lowest winning probability when the players take the worst choice
+% of fruit when the dice shows a basket. 
+
+[true*](val(1) && [defeat]val(0))

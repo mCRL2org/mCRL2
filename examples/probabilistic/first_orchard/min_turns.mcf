@@ -1,0 +1,10 @@
+% This formula provides the minimal expected number of turns of
+% my first orchard game.
+
+mu X.
+    val(0) ||
+    (
+        [victory || defeat] val(0) &&
+        inf d: DiceVal . [dice_roll(d)] (X + val(1)) &&
+        inf f: Fruit . [pick(f)] X
+    )

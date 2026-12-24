@@ -1,0 +1,4 @@
+% This formula provides the maximal winning probability, i.e.,
+% the winning probability when the most optimal fruit is chosen when the dice shows a basket.
+
+<true*>(<victory>val(1) || val(0))
