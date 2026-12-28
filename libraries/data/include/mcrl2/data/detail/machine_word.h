@@ -165,11 +165,19 @@ inline std::size_t monus_word(const std::size_t n1, const std::size_t n2)
 
 inline std::size_t div_word(const std::size_t n1, const std::size_t n2)
 {
+  if (n2==0)
+  {
+    return 0;
+  }
   return n1/n2;
 }
 
 inline std::size_t mod_word(const std::size_t n1, const std::size_t n2)
 {
+  if (n2==0)
+  {
+    return n1;
+  }
   return n1 % n2;
 }
 

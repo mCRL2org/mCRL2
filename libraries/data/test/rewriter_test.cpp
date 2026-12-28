@@ -527,9 +527,11 @@ BOOST_AUTO_TEST_CASE(machine_number_printed_internal_terms_have_the_same_value)
     if_(sort_pos::equals_one(p),
       sort_pos::most_significant_digit_pos(max),
       sort_pos::concat_digit_pos(sort_pos::pos_predecessor(p), max)),
+    sort_nat::div_nat(sort_nat::nat(17), sort_nat::nat(0)),
     sort_nat::div_nat(n, sort_nat::pos2nat(p)),
     sort_nat::div_nat(n, sort_nat::nat(2)),
     sort_nat::div_nat(n, m),
+    sort_nat::mod_nat(sort_nat::nat(17), sort_nat::nat(0)),
     sort_nat::mod_nat(n, sort_nat::pos2nat(p)),
     sort_nat::mod_nat(n, sort_nat::nat(2)),
     sort_nat::mod_nat(n, m),
@@ -571,9 +573,9 @@ BOOST_AUTO_TEST_CASE(machine_number_printed_internal_terms_have_the_same_value)
           sigma[v] = R(random_value(v.sort(), generator, false));
         }
         // The internal term is not a normal form, so its value is that of the term with the substitution applied.
-        const std::string value = pp(R(replace_variables(t, sigma)));
+        const data_expression value = R(replace_variables(t, sigma));
         const std::string value_printed = pp(R(t_printed, sigma));
-        BOOST_CHECK_MESSAGE(value == value_printed,
+        BOOST_CHECK_MESSAGE(pp(value) == value_printed,
           "strategy " << strategy << ": " << printed << " with " << sigma << " has value " << value_printed
                       << " instead of " << value);
       }
