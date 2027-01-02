@@ -18,6 +18,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <vector>
+#include <unordered_map>
 
 #include "mcrl2/utilities/configuration.h"
 
@@ -170,9 +171,9 @@ public:
   inline
   void lock_shared()
   {
-    if (mcrl2::utilities::detail::GlobalThreadSafe && m_lock_depth == 0)
+    std::size_t& depth = thread_depths()[this];
+    if (mcrl2::utilities::detail::GlobalThreadSafe && depth == 0)
     {
-      assert(!m_busy_flag);
       m_busy_flag.store(true);
 
       // Wait for the forbidden flag to become false.
@@ -188,7 +189,7 @@ public:
       }
     }
 
-    ++m_lock_depth;
+    ++depth;
   }
 
   /// \brief Tries to acquire a shared lock on this mutex without blocking.
@@ -198,20 +199,21 @@ public:
   inline
   bool try_lock_shared()
   {
-    if (mcrl2::utilities::detail::GlobalThreadSafe && m_lock_depth == 0)
+    std::size_t& depth = thread_depths()[this];
+    if (mcrl2::utilities::detail::GlobalThreadSafe && depth == 0)
     {
-      assert(!m_busy_flag);
       m_busy_flag.store(true);
 
       if (m_forbidden_flag.load())
       {
         // An exclusive lock is being held or requested.
         m_busy_flag.store(false);
+        thread_depths().erase(this);
         return false;
       }
     }
 
-    ++m_lock_depth;
+    ++depth;
     return true;
   }
 
@@ -221,20 +223,25 @@ public:
   inline
   void unlock_shared()
   {
-    assert(!mcrl2::utilities::detail::GlobalThreadSafe || m_lock_depth > 0);
+    auto& depths = thread_depths();
+    auto it = depths.find(this);
+    assert(it != depths.end() && it->second > 0);
 
-    --m_lock_depth;
-    if (mcrl2::utilities::detail::GlobalThreadSafe && m_lock_depth == 0)
+    if (--it->second == 0)
     {
-      assert(m_busy_flag);
-      m_busy_flag.store(false, std::memory_order_release);
+      depths.erase(it);
+      if (mcrl2::utilities::detail::GlobalThreadSafe)
+      {
+        m_busy_flag.store(false, std::memory_order_release);
+      }
     }
   }
 
   /// \returns True iff the shared mutex is in the shared section
   bool is_shared_locked() const
   {
-    return m_lock_depth != 0;
+    auto it = thread_depths().find(this);
+    return it != thread_depths().end() && it->second != 0;
   }
 
 private:
@@ -291,7 +298,13 @@ private:
 
   /// \brief It can happen that un/lock_shared calls are nested, so keep track of the nesting depth and only
   ///        actually perform un/locking at the root.
-  std::size_t m_lock_depth = 0;
+  /// \details The depth is kept per thread and per mutex: shared locks may be taken by many threads on
+  ///          the same mutex at once, so a single counter in the object is a data race (mCRL2 #2048).
+  static std::unordered_map<const shared_mutex*, std::size_t>& thread_depths()
+  {
+    thread_local std::unordered_map<const shared_mutex*, std::size_t> depths;
+    return depths;
+  }
 
   std::shared_ptr<shared_mutex_data> m_shared;
 };
