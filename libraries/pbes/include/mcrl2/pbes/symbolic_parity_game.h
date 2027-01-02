@@ -12,15 +12,16 @@
 
 #ifdef MCRL2_ENABLE_SYLVAN
 
-#include "mcrl2/symbolic/parallel_groups.h"
-#include "mcrl2/pbes/srf_pbes.h"
 #include "mcrl2/pbes/pbes_equation_index.h"
+#include "mcrl2/pbes/srf_pbes.h"
+#include "mcrl2/pbes/symbolic_strategy.h"
 #include "mcrl2/symbolic/alternative_relprod.h"
 #include "mcrl2/symbolic/data_index.h"
+#include "mcrl2/symbolic/parallel_groups.h"
 #include "mcrl2/symbolic/print.h"
 #include "mcrl2/utilities/logger.h"
-#include "mcrl2/utilities/text_utility.h"
 #include "mcrl2/utilities/stopwatch.h"
+#include "mcrl2/utilities/text_utility.h"
 
 #include "sylvan_ldd.hpp"
 
@@ -294,6 +295,7 @@ class symbolic_parity_game
     bool m_no_relprod = false;
     bool m_chaining = false;
     bool m_compute_strategy = false;
+    strategy_representation m_strategy_representation = strategy_representation::layers;
     bool m_parallel_groups = lace_workers() > 1; // apply the relations of the summand groups in parallel (not with chaining)
 
     const std::vector<symbolic::data_expression_index>& m_data_index; // for debugging only
@@ -304,17 +306,22 @@ class symbolic_parity_game
     /// \brief Determine a symbolic parity game from the given pbes, transition groups and index.
     /// \param propvar_level the level at which the propositional variable is stored.
     /// \param V the set of reachable vertices.
-    symbolic_parity_game(
-      const srf_pbes& pbes,
+    symbolic_parity_game(const srf_pbes& pbes,
       const std::vector<symbolic::summand_group> summand_groups,
       const std::vector<symbolic::data_expression_index>& data_index,
       std::size_t propvar_level,
       const ldd& V,
       bool no_relprod,
       bool chaining,
-      bool strategy
-    )
-      : m_summand_groups(summand_groups), m_no_relprod(no_relprod), m_chaining(chaining), m_compute_strategy(strategy), m_data_index(data_index), m_all_nodes(V)
+      bool strategy,
+      strategy_representation representation)
+      : m_summand_groups(summand_groups),
+        m_no_relprod(no_relprod),
+        m_chaining(chaining),
+        m_compute_strategy(strategy),
+        m_strategy_representation(representation),
+        m_data_index(data_index),
+        m_all_nodes(V)
     {
       using namespace sylvan::ldds;
       using utilities::detail::contains;
@@ -362,11 +369,13 @@ class symbolic_parity_game
       const std::vector<ldd>& prio,
       bool no_relprod,
       bool chaining,
-      bool strategy)
+      bool strategy,
+      strategy_representation representation)
       : m_summand_groups(summand_groups),
         m_no_relprod(no_relprod),
         m_chaining(chaining),
         m_compute_strategy(strategy),
+        m_strategy_representation(representation),
         m_data_index(data_index),
         m_all_nodes(V)
     {
@@ -405,6 +414,44 @@ class symbolic_parity_game
       return detail::print_strategy(V, m_all_nodes);
     }
 
+    /// \returns A string representing the given strategy in human readable form.
+    std::string print_strategy(const symbolic_strategy& S) const
+    {
+      if (S.representation() == strategy_representation::relation)
+      {
+        return print_strategy(S.relation());
+      }
+      std::vector<std::string> layers;
+      for (const symbolic_strategy::layer& l: S.layers())
+      {
+        layers.push_back(print_nodes(l.first) + " -> " + print_nodes(l.second));
+      }
+      return "[" + utilities::string_join(layers, ", ") + "]";
+    }
+
+    /// \returns "  name = S\n" in human readable form, or the empty string if no strategy is computed.
+    std::string print_strategy(const std::string& name, const std::optional<symbolic_strategy>& S) const
+    {
+      return S ? "  " + name + " = " + print_strategy(*S) + "\n" : "";
+    }
+
+    /// \returns An empty strategy if compute_strategy holds, and std::nullopt otherwise.
+    std::optional<symbolic_strategy> empty_strategy(bool compute_strategy) const
+    {
+      return compute_strategy ? std::optional<symbolic_strategy>(symbolic_strategy(m_strategy_representation))
+                              : std::nullopt;
+    }
+
+    bool compute_strategy() const
+    {
+      return m_compute_strategy;
+    }
+
+    strategy_representation representation() const
+    {
+      return m_strategy_representation;
+    }
+
     /// \returns A string representing the graph restricted to V.
     std::string print_graph(const ldd& V) const
     {
@@ -417,12 +464,34 @@ class symbolic_parity_game
     /// \param Vplayer a partitioning of the nodes into the sets of even nodes V[0] and odd V[1].
     /// \param I is a set of incomplete vertices.
     /// \param T A set of states such that iteration stops when one of them occurs in the attractor.
-    std::pair<ldd, std::optional<ldd>> safe_attractor(const ldd& U,
+    std::pair<ldd, std::optional<symbolic_strategy>> safe_attractor(const ldd& U,
       std::size_t alpha,
       const ldd& V,
       const std::array<const ldd, 2>& Vplayer,
       const ldd& I = sylvan::ldds::empty_set(),
       const ldd& T = sylvan::ldds::empty_set()) const
+    {
+      return safe_attractor_impl(U, alpha, V, Vplayer, I, T, m_compute_strategy);
+    }
+
+    /// \brief The attractor set of safe_attractor, without computing a strategy.
+    ldd safe_attractor_set(const ldd& U,
+      std::size_t alpha,
+      const ldd& V,
+      const std::array<const ldd, 2>& Vplayer,
+      const ldd& I = sylvan::ldds::empty_set()) const
+    {
+      return safe_attractor_impl(U, alpha, V, Vplayer, I, sylvan::ldds::empty_set(), false).first;
+    }
+
+  private:
+    std::pair<ldd, std::optional<symbolic_strategy>> safe_attractor_impl(const ldd& U,
+      std::size_t alpha,
+      const ldd& V,
+      const std::array<const ldd, 2>& Vplayer,
+      const ldd& I,
+      const ldd& T,
+      bool compute_strategy) const
     {
       stopwatch attractor_watch;
       mCRL2log(log::log_level_t::debug) << "safe_attractor: start attractor set computation\n";
@@ -437,15 +506,15 @@ class symbolic_parity_game
       ldd Z = U;
       ldd todo = U;
       ldd Zoutside = minus(V, Z);
-      std::optional<ldd> strategy = m_compute_strategy ?  std::optional<ldd>(empty_set()) : std::nullopt;
+      std::optional<symbolic_strategy> strategy = empty_strategy(compute_strategy);
 
       while (todo != empty_set())
       {
         mCRL2log(log::log_level_t::trace) << "safe_attractor: start iteration " << iter << "\n";
         mCRL2log(log::log_level_t::trace) << "  Z = " << print_nodes(Z) << "\n"
-                             << "  todo = " << print_nodes(todo) << "\n"
-                             << "  Zoutside = " << print_nodes(Zoutside) << "\n"
-                             << (strategy.has_value() ? "  strategy = " + print_strategy(strategy.value()) + "\n" : "");
+                                          << "  todo = " << print_nodes(todo) << "\n"
+                                          << "  Zoutside = " << print_nodes(Zoutside) << "\n"
+                                          << print_strategy("strategy", strategy);
 
         // Terminate early when a vertex in T was found.
         if (intersect(T, Z) != empty_set() )
@@ -455,16 +524,14 @@ class symbolic_parity_game
 
         stopwatch iter_start;
 
-        const auto& [pred, pred_strategy] = safe_control_predecessors_impl(alpha, todo, Zoutside, Zoutside, V, Vplayer, I);
+        const auto& [pred, pred_strategy]
+          = safe_control_predecessors_impl(alpha, todo, Zoutside, Zoutside, V, Vplayer, I, compute_strategy);
         mCRL2log(log::log_level_t::trace) << "safe_attractor: computed safe_control_predecessors\n"
-          << "  pred = " << print_nodes(pred) << "\n"
-          << (pred_strategy.has_value() ? "  pred_strategy = " + print_strategy(pred_strategy.value()) + "\n" : "");
+                                          << "  pred = " << print_nodes(pred) << "\n"
+                                          << print_strategy("pred_strategy", pred_strategy);
 
         todo = minus(pred, Z);
-        if (m_compute_strategy)
-        {
-          strategy = union_(strategy.value(), pred_strategy.value()); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-        }
+        add_strategy(strategy, pred_strategy);
         Z = union_(Z, todo);
         Zoutside = minus(Zoutside, todo);
 
@@ -480,12 +547,13 @@ class symbolic_parity_game
 
       mCRL2log(log::log_level_t::trace) << "safe_attractor: start iteration " << iter << "\n";
       mCRL2log(log::log_level_t::trace) << "  Z = " << print_nodes(Z) << "\n"
-                           << "  todo = " << print_nodes(todo) << "\n"
-                           << "  Zoutside = " << print_nodes(Zoutside) << "\n"
-                           << (strategy.has_value() ? "  strategy = " + print_strategy(strategy.value()) + "\n" : "");
+                                        << "  todo = " << print_nodes(todo) << "\n"
+                                        << "  Zoutside = " << print_nodes(Zoutside) << "\n"
+                                        << print_strategy("strategy", strategy);
       return std::make_pair(Z, strategy);
     }
 
+  public:
     /// \brief Compute the monotone attractor set for U assuming that sinks(V) = emptyset.
     /// \param alpha the current player.
     /// \param c priority.
@@ -534,7 +602,10 @@ class symbolic_parity_game
         mCRL2log(log::log_level_t::trace) << "safe_monotone_attractor: Zoutside = " << print_nodes(Zoutside) << std::endl;
         stopwatch iter_start;
 
-        todo = intersect(Vc, minus(safe_control_predecessors_impl(alpha, union_(todo, U), V, minus(Zoutside, U), Vc, Vplayer, I).first, Z));
+        todo = intersect(Vc,
+          minus(
+            safe_control_predecessors_impl(alpha, union_(todo, U), V, minus(Zoutside, U), Vc, Vplayer, I, false).first,
+            Z));
         Z = union_(Z, todo);
         Zoutside = minus(Zoutside, todo);
 
@@ -604,7 +675,11 @@ class symbolic_parity_game
     }
 
     /// \brief Removes all winning states (and updates winning partition).
-    ldd compute_total_graph(const ldd& V, const ldd& I, const ldd& Vsinks, std::array<ldd, 2>& winning, std::array<std::optional<ldd>, 2>& strategy) const
+    ldd compute_total_graph(const ldd& V,
+      const ldd& I,
+      const ldd& Vsinks,
+      std::array<ldd, 2>& winning,
+      std::array<std::optional<symbolic_strategy>, 2>& strategy) const
     {
       using namespace sylvan::ldds;
       std::array<const ldd, 2> Vplayer = players(V);
@@ -630,10 +705,9 @@ class symbolic_parity_game
         << "compute_total_graph: extending winning sets using attractor set computations. Initial winning sets are:\n"
         << "  W[0] = " << print_nodes(winning[0]) << "\n"
         << "  W[1] = " << print_nodes(winning[1]) << "\n"
-        << (strategy[0].has_value() ? "  S[0] = " + print_strategy(strategy[0].value()) + "\n" : "") // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-        << (strategy[1].has_value() ? "  S[1] = " + print_strategy(strategy[1].value()) + "\n" : ""); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+        << print_strategy("S[0]", strategy[0]) << print_strategy("S[1]", strategy[1]);
 
-      std::array<std::optional<ldd>, 2> attr_strategy;
+      std::array<std::optional<symbolic_strategy>, 2> attr_strategy;
       mCRL2log(log::log_level_t::trace) << "compute_total_graph: compute safe attractor into W[0]\n";
       std::tie(winning[0], attr_strategy[0]) = safe_attractor(winning[0], 0, V, Vplayer, I);
 
@@ -641,22 +715,25 @@ class symbolic_parity_game
       std::tie(winning[1], attr_strategy[1]) = safe_attractor(winning[1], 1, V, Vplayer, I);
 
       mCRL2log(log::log_level_t::trace) << "compute_total_graph: extended winning sets to:\n"
-                           << "  W[0] = " << print_nodes(winning[0]) << "\n"
-                           << "  W[1] = " << print_nodes(winning[1]) << "\n"
-                           << "with attractor strategy:\n"
-                           << (attr_strategy[0].has_value() ? "  S[0] = " + print_strategy(attr_strategy[0].value()) + "\n" : "") // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-                           << (attr_strategy[1].has_value() ? "  S[1] = " + print_strategy(attr_strategy[1].value()) + "\n" : ""); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+                                        << "  W[0] = " << print_nodes(winning[0]) << "\n"
+                                        << "  W[1] = " << print_nodes(winning[1]) << "\n"
+                                        << "with attractor strategy:\n"
+                                        << print_strategy("S[0]", attr_strategy[0])
+                                        << print_strategy("S[1]", attr_strategy[1]);
 
       // Update strategy with attractor strategy. Note this is done in-place
-      if (m_compute_strategy) 
+      for (std::size_t alpha = 0; alpha < 2; ++alpha)
       {
-          strategy[0] = union_(strategy[0].value_or(empty_set()), attr_strategy[0].value()); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-          strategy[1] = union_(strategy[1].value_or(empty_set()), attr_strategy[1].value()); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+        // The strategies of detect_fatal_attractors and of a partial solution can be missing.
+        if (!strategy[alpha].has_value())
+        {
+          strategy[alpha] = empty_strategy(m_compute_strategy);
+        }
+        add_strategy(strategy[alpha], attr_strategy[alpha]);
       }
 
       mCRL2log(log::log_level_t::trace) << "compute_total_graph: combined strategies are:\n"
-                           << (strategy[0].has_value() ? "  S[0] = " + print_strategy(strategy[0].value()) + "\n" : "") // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
-                           << (strategy[1].has_value() ? "  S[1] = " + print_strategy(strategy[1].value()) + "\n" : ""); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+                                        << print_strategy("S[0]", strategy[0]) << print_strategy("S[1]", strategy[1]);
 
       // After removing the deadlock (winning) states the resulting set of states is a total graph.
       return minus(minus(V, winning[0]), winning[1]);
@@ -673,7 +750,7 @@ class symbolic_parity_game
       // Compute the safe sets from the resulting subgraph.
       std::array<const ldd, 2> Vplayer = players(V);
       ldd S = sinks(I, V);
-      return minus(V, safe_attractor(union_(intersect(I, Vplayer[1-alpha]), S), 1-alpha, V, Vplayer).first);
+      return minus(V, safe_attractor_set(union_(intersect(I, Vplayer[1 - alpha]), S), 1 - alpha, V, Vplayer));
     }
 
     /// \brief Returns the mapping from priorities (ranks) to vertex sets.
@@ -713,7 +790,7 @@ class symbolic_parity_game
       const ldd& I = sylvan::ldds::empty_set()) const
     {
       ldd outside = minus(V, U);
-      return safe_control_predecessors_impl(alpha, U, V, outside, W, Vplayer, I).first;
+      return safe_control_predecessors_impl(alpha, U, V, outside, W, Vplayer, I, false).first;
     }
 
     /// \brief Computes the set of vertices in U subseteq V that are sinks (no outgoing edges into V).
@@ -723,6 +800,7 @@ class symbolic_parity_game
     }
 
     /// Returns a symbolic parity game where the strategy has been applied for vertices belonging to player alpha.
+    /// The game computes no strategies.
     symbolic_parity_game apply_strategy(bool alpha, const ldd& strategy) const
     {
       std::vector<symbolic::summand_group> summand_groups;
@@ -798,16 +876,16 @@ class symbolic_parity_game
         prio[p] = vertices;
       }
 
-      symbolic_parity_game result(
-        summand_groups,
+      // The result is only solved for its winning sets, so it computes no strategies.
+      symbolic_parity_game result(summand_groups,
         m_data_index,
         m_all_nodes,
         m_V[0],
         prio,
         m_no_relprod,
         m_chaining,
-        m_compute_strategy
-      );
+        false,
+        m_strategy_representation);
       return result;
     }
 
@@ -818,20 +896,22 @@ private:
       return m_no_relprod ? symbolic::alternative_relprev(V, group, U) : relprev(V, group.L, group.Ir, U);
     }
 
-    /// \returns A set of vertices P = { u in U | exists v in V: u ->* v } where ->* only visits intermediate vertices in W (but u may be outside W)
-    /// (without chaining ->* = ->), and a strategy for player alpha on P \setminus U.
+    /// \returns A set of vertices P = { u in U | exists v in V: u ->* v } where ->* only visits intermediate vertices
+    /// in W (but u may be outside W) (without chaining ->* = ->), and a strategy for player alpha on P \setminus U.
     ///
     /// \pre U,W subseteq V.
-    std::pair<ldd, std::optional<ldd>> predecessors_chaining(const std::size_t alpha,
+    /// \param compute_strategy Whether to compute the strategy.
+    std::pair<ldd, std::optional<symbolic_strategy>> predecessors_chaining(const std::size_t alpha,
       const ldd& U,
       const ldd& V,
       const ldd& W,
-      const std::array<const ldd, 2>& Vplayer) const
+      const std::array<const ldd, 2>& Vplayer,
+      bool compute_strategy) const
     {
       using namespace sylvan::ldds;
 
       ldd P(empty_set());
-      std::optional<ldd> strategy = m_compute_strategy ?  std::optional<ldd>(empty_set()) : std::nullopt;
+      std::optional<symbolic_strategy> strategy = empty_strategy(compute_strategy);
 
       ldd todo = V;
       for (int i = static_cast<int>(m_summand_groups.size()) - 1; i >= 0; --i)
@@ -845,9 +925,9 @@ private:
                              << watch.seconds() << "s)\n";
 
         P = union_(P, todo1);
-        if (m_compute_strategy) 
+        if (strategy.has_value())
         {
-          strategy = union_(strategy.value(), merge(minus(intersect(todo1, Vplayer[alpha]), todo), todo)); // NOLINT(bugprone-unchecked-optional-access) optional is known to be engaged here
+          strategy->add(minus(intersect(todo1, Vplayer[alpha]), todo), todo);
         }
         todo = union_(todo, intersect(todo1, W));
       }
@@ -855,15 +935,19 @@ private:
       return {P, strategy};
     }
 
-    /// \brief Compute the safe control attractor set for U where chaining is restricted to W and V are vertices considered as control predecessors (can be different from outside).
+    /// \brief Compute the safe control attractor set for U where chaining is restricted to W and V are vertices
+    /// considered as control predecessors (can be different from outside).
     ///        The set outside should be minus(V, U)
-    std::pair<ldd, std::optional<ldd>> safe_control_predecessors_impl(std::size_t alpha,
+    /// \param compute_strategy Whether to compute a strategy. It is only valid if every candidate of alpha in V is in
+    ///        W, since a candidate outside W can otherwise get a strategy for several groups.
+    std::pair<ldd, std::optional<symbolic_strategy>> safe_control_predecessors_impl(std::size_t alpha,
       const ldd& U,
       const ldd& V,
       const ldd& outside,
       const ldd& W,
       const std::array<const ldd, 2>& Vplayer,
-      const ldd& I = sylvan::ldds::empty_set()) const
+      const ldd& I,
+      bool compute_strategy) const
     {
       using namespace sylvan::ldds;
 
@@ -875,10 +959,11 @@ private:
         << "  I = " << print_nodes(I) << "\n";
         
       ldd P(empty_set());
-      std::optional<ldd> strategy = m_compute_strategy ?  std::optional<ldd>(empty_set()) : std::nullopt;
+      std::optional<symbolic_strategy> strategy = empty_strategy(compute_strategy);
       if(m_chaining)
       {
-        std::tie(P, strategy) = predecessors_chaining(alpha, V, U, intersect(Vplayer[alpha], W), Vplayer);
+        std::tie(P, strategy)
+          = predecessors_chaining(alpha, V, U, intersect(Vplayer[alpha], W), Vplayer, compute_strategy);
       }
       else
       {
@@ -890,16 +975,16 @@ private:
 
       // the predecessor computation without chaining does not compute a strategy
       // so we still need to calculate it.
-      if(!m_chaining && m_compute_strategy)
+      if (!m_chaining && strategy.has_value())
       {
-        strategy = merge(minus(Palpha, U), U);
+        strategy->add(minus(Palpha, U), U);
       }
 
       mCRL2log(log::log_level_t::trace) << "safe_control_predecessors_impl: initialized to\n"
-        << "  P = " << print_nodes(P) << "\n"
-        << "  Palpha = " << print_nodes(Palpha) << "\n"
-        << "  Pforced = " << print_nodes(Pforced) << "\n"
-        << (strategy.has_value() ? "  strategy = " + print_strategy(strategy.value()) + "\n" : "");
+                                        << "  P = " << print_nodes(P) << "\n"
+                                        << "  Palpha = " << print_nodes(Palpha) << "\n"
+                                        << "  Pforced = " << print_nodes(Pforced) << "\n"
+                                        << print_strategy("strategy", strategy);
 
       // Removing the predecessors group by group gives the same set as removing the predecessors
       // of all groups at once, since predecessors(U, V, group) = predecessors(U', V, group) ∩ U for U ⊆ U'.
